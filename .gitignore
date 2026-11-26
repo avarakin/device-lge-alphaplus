@@ -3,3 +3,6 @@ out/
 *.log
 build/
 _ref_*/
+images/
+ota/
+*.img
