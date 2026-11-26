@@ -1,1 +1,25 @@
-
+Ubuntu Touch on the LG G8 (alphaplus)
+This port was originally based on the Google Pixel 5 and One Plus 7 Pro /Android 9/11 port, but is now Android 13-based.
+Current capabilities
+Base: Halium 13.0, kernel 4.14.355.
+   Status    Meaning    +Working+-Partially working-Not working (hardware is present)xNo hardware on this device?Not yet tested  
+Actors
+   Feature    Status    Manual screen brightness+Notification LEDxFlashlight / torch+Vibration+  
+Camera
+   Feature    Status    Flash+Photo capture+Video capture+Front/rear camera switching+  
+Cellular
+   Feature    Status    Carrier name display+Mobile data+Dual SIM-Calls+VoLTE+MMS+-SIM PIN unlock?SMS+Call audio routing (earpiece/speaker/headset)+Voice call audio+In-call volume control+  
+Endurance
+   Feature    Status    Battery lifetime test?No spontaneous reboots?  
+GPU
+   Feature    Status    GPU-accelerated UI at boot+Hardware video decode acceleration+  
+Misc
+   Feature    Status    Waydroid (Android app support)+AppArmor confinement+Battery percentage display+Charging while powered off+Charging while powered on+Custom recovery+Factory reset+Clock keeps time (RTC)+SD card slotxShutdown / power off+Wireless (Qi) charging?Wireless external display (e.g. Miracast)?  
+Network
+   Feature    Status    Bluetooth+Airplane mode+FM radioxWi-Fi hotspot+NFC+Wi-Fi+  
+Sensors
+   Feature    Status    Automatic screen brightness+Fingerprint sensor-GPS / location+Proximity sensor (screen blanking during calls)?Screen auto-rotation+Touchscreen+Double-tap to wake-  
+Sound
+   Feature    Status    Wired earphone outputxLoudspeaker+Microphone+Media volume control+  
+USB
+   Feature    Status    MTP file transfer+ADB+Wired external display (USB-C video out)?
