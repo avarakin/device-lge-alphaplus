@@ -70,7 +70,7 @@ Full overlays are pending while the current manual patches—covering LXC contai
 
 | Feature | Status |
 |---|---|
-| Waydroid (Android app support) | + |
+| Waydroid (Android app support) | ? |
 | AppArmor confinement | + |
 | Battery percentage display | + |
 | Charging while powered off | - |
@@ -80,7 +80,7 @@ Full overlays are pending while the current manual patches—covering LXC contai
 | Clock keeps time (RTC) | + |
 | SD card slot | + |
 | Shutdown / power off | + |
-| Wireless (Qi) charging | ? |
+| Wireless (Qi) charging | + |
 | Wireless external display (e.g. Miracast) | ? |
 
 ### Network
@@ -88,9 +88,9 @@ Full overlays are pending while the current manual patches—covering LXC contai
 | Feature | Status |
 |---|---|
 | Bluetooth | - |
-| Airplane mode | - |
+| Airplane mode | + |
 | FM radio | - |
-| Wi-Fi hotspot | - |
+| Wi-Fi hotspot | ? |
 | NFC | ? |
 | Wi-Fi | + |
 
