@@ -63,7 +63,7 @@ Minimal overlays are up now
 | Feature | Status |
 |---|---|
 | GPU-accelerated UI at boot | + |
-| Hardware video decode acceleration | +- |
+| Hardware video decode acceleration | + |
 
 ### Misc
 
