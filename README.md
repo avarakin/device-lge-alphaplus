@@ -1,6 +1,5 @@
 # Ubuntu Touch on the LG G8 (alphaplus)
 
-This port was originally based on the Google Pixel 5 One Plus 7 Pro/Android 9/11 port, but is now Android 13-based.
 
 ## Current capabilities
 
