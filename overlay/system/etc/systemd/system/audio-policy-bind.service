@@ -1,0 +1,12 @@
+[Unit]
+Description=Bind patched audio_policy_configuration.xml
+After=lxc-android-config.service
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "mountpoint -q /android/vendor/etc/audio_policy_configuration.xml || mount --bind /etc/audio_policy_configuration.xml /android/vendor/etc/audio_policy_configuration.xml"
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

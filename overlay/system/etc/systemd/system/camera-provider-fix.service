@@ -1,0 +1,10 @@
+[Unit]
+Description=Restart Android camera provider and minimedia after boot
+After=lxc-android-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "sleep 20 && /usr/bin/lxc-attach -n android -- /system/bin/sh -c 'PATH=/system/bin:/vendor/bin; setprop media.settings.xml /vendor/etc/media_profiles_vendor.xml; stop minimedia; stop camera_service; stop vendor.camera-provider-2-4; sleep 1; start vendor.camera-provider-2-4; sleep 2; start camera_service; start minimedia'"
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Enable Qualcomm built-in WLAN
+After=lxc-android-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "sleep 5 && echo ON > /dev/wlan"
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare USB configfs gadget
+DefaultDependencies=no
+Before=usb-moded.service
+After=systemd-modules-load.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/prepare-usb-configfs.sh
+[Install]
+WantedBy=sysinit.target
