@@ -255,6 +255,7 @@ if [ ! -e /dev/binder ]; then
     mkdir -p /dev/binderfs
     mount -t binder binder /dev/binderfs -o stats=global
     ln -s /dev/binderfs/*binder /dev
+    chmod 0666 /dev/binderfs/*binder
 fi
 
 # We need /userdata to be world-readable so that the .fscrypt protectors & policies

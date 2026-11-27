@@ -69,7 +69,7 @@ Minimal overlays are up now
 
 | Feature | Status |
 |---|---|
-| Waydroid (Android app support) | ? |
+| Waydroid (Android app support) | + |
 | AppArmor confinement | + |
 | Battery percentage display | + |
 | Charging while powered off | - |
