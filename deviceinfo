@@ -3,7 +3,7 @@ deviceinfo_manufacturer="LG"
 deviceinfo_codename="alphaplus"
 deviceinfo_arch="aarch64"
 deviceinfo_halium_version="13"
-deviceinfo_use_overlaystore="true"
+# deviceinfo_use_overlaystore="true" (disabled so overlays install directly in usrmerge rootfs)
 
 deviceinfo_kernel_source="https://gitlab.com/linkz-group/Linkz-project.git"
 deviceinfo_kernel_source_branch="halium-13.0"
