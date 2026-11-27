@@ -86,7 +86,7 @@ Minimal overlays are up now
 
 | Feature | Status |
 |---|---|
-| Bluetooth | - |
+| Bluetooth | + |
 | Airplane mode | + |
 | FM radio | - |
 | Wi-Fi hotspot | ? |
