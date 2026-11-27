@@ -7,7 +7,7 @@ Base: Halium 13.0, kernel 4.14.355.
 
 Halium 13 is functional (it boots, loads the environment, and provides early access), but it runs from the recovery , leaving the normal boot free due to the behavior of the ABL (Android Bootloader).
 
-Full overlays are pending while the current manual patches—covering LXC containers/cgroup v1 for devices, repowerd, OLED brightness (with `max_brightness` set to 365), audio, camera, and video playback—are being stabilized.
+Minimal overlays are up now
 
 | Status | Meaning |
 |---|---|
