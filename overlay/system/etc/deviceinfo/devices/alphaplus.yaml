@@ -13,3 +13,4 @@ alphaplus:
   PrimaryOrientation: Portrait
   MirAndroidPlatformServerBacklight: /sys/class/backlight/panel0-backlight/brightness
   BacklightSysfsPath: /sys/class/backlight/panel0-backlight
+  OfonoPlugin: binder

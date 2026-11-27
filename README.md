@@ -39,10 +39,10 @@ Minimal overlays are up now
 
 | Feature | Status |
 |---|---|
-| Carrier name display | ? |
-| Mobile data | ? |
+| Carrier name display | + |
+| Mobile data | + |
 | Dual SIM | x |
-| Calls | ? |
+| Calls | +- (operator-dependent) |
 | VoLTE | x |
 | MMS | ? |
 | SIM PIN unlock | ? |
@@ -100,7 +100,7 @@ Minimal overlays are up now
 | Automatic screen brightness | ? |
 | Fingerprint sensor | - |
 | GPS / location | ? |
-| Proximity sensor (screen blanking during calls) | ? |
+| Proximity sensor (screen blanking during calls) | + |
 | Screen auto-rotation | + |
 | Touchscreen | + |
 | Double-tap to wake | - |
