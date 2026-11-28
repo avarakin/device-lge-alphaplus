@@ -5,7 +5,7 @@
 
 Base: Halium 13.0, kernel 4.14.355.
 
-Halium 13 is functional (it boots, loads the environment, and provides early access), but it runs from the recovery , leaving the normal boot free due to the behavior of the ABL (Android Bootloader).
+Halium 13 is functional (it boots, loads the environment, and provides early access). While the LG G8 ABL passes `skip_initramfs` on normal boots and lacks a separate `recovery` partition or stock `fastboot`, kernel commit `3432889d` (`init: ignore skip_initramfs from bootloader for Halium`) forces the kernel to always unpack the initramfs while keeping `skip_initramfs` readable in `/proc/cmdline`, removing that bootloader limitation once paired with a unified boot/recovery ramdisk.
 
 Minimal overlays are up now
 
@@ -74,7 +74,7 @@ Minimal overlays are up now
 | Battery percentage display | + |
 | Charging while powered off | - |
 | Charging while powered on | + |
-| Custom recovery | x |
+| Custom recovery | +- |
 | Factory reset | ? |
 | Clock keeps time (RTC) | + |
 | SD card slot | + |
