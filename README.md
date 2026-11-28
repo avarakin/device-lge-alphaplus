@@ -24,7 +24,7 @@ Minimal overlays are up now
 | Manual screen brightness | + |
 | Notification LED | x | 
 | Flashlight / torch | + |
-| Vibration | ? |
+| Vibration | + |
 
 ### Camera
 
