@@ -57,7 +57,7 @@ Minimal overlays are up now
 |Feature|Status|
 |-|-|
 |Battery lifetime test|?|
-|No spontaneous reboots|?|
+|No spontaneous reboots|+|
 
 ### GPU
 
