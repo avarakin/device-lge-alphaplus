@@ -10,7 +10,7 @@ deviceinfo_kernel_source_branch="halium-13.0"
 deviceinfo_kernel_defconfig="alphaplus_defconfig halium.config"
 deviceinfo_kernel_clang_compile="true"
 deviceinfo_kernel_image_name="Image.gz"
-deviceinfo_kernel_cmdline="console=tty0 androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=2048 firmware_class.path=/vendor/firmware_mnt/image loop.max_part=7 androidboot.usbcontroller=a600000.dwc3 kpti=off systempart=/dev/disk/by-partlabel/system_b datapart=/dev/disk/by-partlabel/userdata selinux=0 apparmor=1 security=apparmor"
+deviceinfo_kernel_cmdline="console=tty0 androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=2048 firmware_class.path=/vendor/firmware_mnt/image loop.max_part=7 androidboot.usbcontroller=a600000.dwc3 kpti=off systempart=/dev/disk/by-partlabel/system datapart=/dev/disk/by-partlabel/userdata selinux=0 apparmor=1 security=apparmor"
 
 deviceinfo_bootimg_header_version="2"
 deviceinfo_bootimg_partition_size="100663296"
