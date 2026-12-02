@@ -75,7 +75,7 @@ Minimal overlays are up now
 |Battery percentage display|+|
 |Charging while powered off|+|
 |Charging while powered on|+|
-|Custom recovery|+-|
+|Custom recovery|+|
 |Factory reset|?|
 |Clock keeps time (RTC)|+|
 |SD card slot|+|
