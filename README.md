@@ -8,6 +8,8 @@ Base: Halium 13.0, kernel 4.14.355.
 
 Halium 13 is functional (it boots, loads the environment, and provides early access). While the LG G8 ABL passes `skip\_initramfs` on normal boots and lacks a separate `recovery` partition or stock `fastboot`, kernel commit `3432889d` (`init: ignore skip\_initramfs from bootloader for Halium`) forces the kernel to always unpack the initramfs while keeping `skip\_initramfs` readable in `/proc/cmdline`, removing that bootloader limitation once paired with a unified boot/recovery ramdisk.
 
+Installation instructions: see [INSTALL.md](INSTALL.md).
+
 Minimal overlays are up now
 
 |Status|Meaning|
