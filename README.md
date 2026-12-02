@@ -81,7 +81,7 @@ Minimal overlays are up now
 |SD card slot|+|
 |Shutdown / power off|+|
 |Wireless (Qi) charging|+|
-|Wireless external display (e.g. Miracast)|?|
+|Wireless external display (e.g. Miracast)|+|
 
 ### Network
 

@@ -34,3 +34,4 @@ lxc.mount.entry = sys sys sysfs nodev,noexec,nosuid 0 0
 lxc.mount.entry = /var/lib/lxc/android/vndservicemanager vendor/bin/vndservicemanager none bind,ro 0 0
 lxc.mount.entry = /etc/audio_policy_configuration.xml vendor/etc/audio_policy_configuration.xml none bind,ro 0 0
 lxc.mount.entry = /var/lib/lxc/android/libaudioclient.so system/lib64/libaudioclient.so none bind,ro 0 0
+lxc.mount.entry = /var/lib/lxc/android/prop.halium system/etc/prop.halium none bind,ro 0 0
