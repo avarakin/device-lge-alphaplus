@@ -90,8 +90,8 @@ Minimal overlays are up now
 |Bluetooth|+|
 |Airplane mode|+|
 |FM radio|-|
-|Wi-Fi hotspot|?|
-|NFC|?|
+|Wi-Fi hotspot|+|
+|NFC|+|
 |Wi-Fi|+|
 
 ### Sensors
@@ -100,7 +100,7 @@ Minimal overlays are up now
 |-|-|
 |Automatic screen brightness|?|
 |Fingerprint sensor|-|
-|GPS / location|?|
+|GPS / location|+|
 |Proximity sensor (screen blanking during calls)|+|
 |Screen auto-rotation|+|
 |Touchscreen|+|
@@ -119,7 +119,7 @@ Minimal overlays are up now
 
 |Feature|Status|
 |-|-|
-|MTP file transfer|?|
+|MTP file transfer|+|
 |ADB|+|
 |Wired external display (USB-C video out)|?|
 
