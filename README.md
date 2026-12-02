@@ -98,7 +98,7 @@ Minimal overlays are up now
 
 |Feature|Status|
 |-|-|
-|Automatic screen brightness|?|
+|Automatic screen brightness|+|
 |Fingerprint sensor|-|
 |GPS / location|+|
 |Proximity sensor (screen blanking during calls)|+|

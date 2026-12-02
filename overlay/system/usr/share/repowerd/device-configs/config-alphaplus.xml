@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="config_automatic_brightness_available">true</bool>
+    <integer-array name="config_autoBrightnessLevels">
+        <item>1</item>
+        <item>13</item>
+        <item>45</item>
+        <item>100</item>
+        <item>400</item>
+        <item>800</item>
+        <item>1500</item>
+        <item>3000</item>
+    </integer-array>
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>40</item>
+        <item>63</item>
+        <item>85</item>
+        <item>128</item>
+        <item>140</item>
+        <item>171</item>
+        <item>178</item>
+        <item>218</item>
+        <item>255</item>
+    </integer-array>
+</resources>
