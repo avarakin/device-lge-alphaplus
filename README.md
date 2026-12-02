@@ -76,7 +76,7 @@ Minimal overlays are up now
 |Charging while powered off|+|
 |Charging while powered on|+|
 |Custom recovery|+|
-|Factory reset|?|
+|Factory reset|+|
 |Clock keeps time (RTC)|+|
 |SD card slot|+|
 |Shutdown / power off|+|
