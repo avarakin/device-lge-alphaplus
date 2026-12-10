@@ -1,0 +1,133 @@
+name: "LG G8 ThinQ"
+codename: "alphaplus"
+formfactor: "phone"
+aliases:
+  - "alphaplus_lao_com"
+  - "LM-G820UM"
+user_actions:
+  confirm_model:
+    title: "Confirm your device"
+    description: "This installer config is for the LG G8 ThinQ (alphaplus / LM-G820UM) with an unlocked bootloader and boot.img (UBports Recovery) already flashed on your active slot via QFIL/EDL or TWRP."
+  recovery:
+    title: "Boot into UBports Recovery"
+    description: "Boot your LG G8 into UBports Recovery (power off and use recovery key combo, or adb reboot recovery) and connect USB."
+    image: "phone_power_up"
+    button: true
+  fastbootd:
+    title: "Enter FastbootD mode"
+    description: 'On the UBports Recovery screen on your phone, select "Enter fastboot" so the phone enters FastbootD mode, then click Continue.'
+    image: "phone_power_up"
+    button: true
+  boot:
+    title: "Reboot system"
+    description: 'On the FastbootD screen, select "Reboot system now".'
+    button: true
+unlock:
+  - "confirm_model"
+operating_systems:
+  - name: "Ubuntu Touch"
+    compatible_installer: ">=0.10.0"
+    options:
+      - var: "slot"
+        name: "Active Slot"
+        tooltip: "Select your active A/B slot (b or a)"
+        type: "select"
+        value: "b"
+        values:
+          - value: "b"
+            label: "Slot B"
+          - value: "a"
+            label: "Slot A"
+      - var: "wipe"
+        name: "Wipe Userdata"
+        tooltip: "Format userdata as ext4 (required when switching from Android; uncheck to keep existing UT data)"
+        type: "checkbox"
+        value: false
+      - var: "bootstrap"
+        name: "Flash boot.img"
+        tooltip: "Flash boot.img (kernel + UBports Recovery) to active slot"
+        type: "checkbox"
+        value: true
+    prerequisites: []
+    steps:
+      - actions:
+          - core:download:
+              group: "ubuntu"
+              files:
+                - url: "http://127.0.0.1:8000/boot.img"
+                  name: "boot.img"
+        condition:
+          var: "bootstrap"
+          value: true
+      - actions:
+          - core:download:
+              group: "ubuntu"
+              files:
+                - url: "http://127.0.0.1:8000/ubuntu.img"
+                  name: "ubuntu.img"
+      - actions:
+          - adb:reboot:
+              to_state: "recovery"
+        fallback:
+          - core:user_action:
+              action: "recovery"
+      - actions:
+          - core:user_action:
+              action: "fastbootd"
+      - actions:
+          - fastboot:wait:
+      - actions:
+          - fastboot:flash:
+              partitions:
+                - partition: "boot_b"
+                  file: "boot.img"
+                  group: "ubuntu"
+        condition:
+          AND:
+            - var: "bootstrap"
+              value: true
+            - var: "slot"
+              value: "b"
+      - actions:
+          - fastboot:flash:
+              partitions:
+                - partition: "boot_a"
+                  file: "boot.img"
+                  group: "ubuntu"
+        condition:
+          AND:
+            - var: "bootstrap"
+              value: true
+            - var: "slot"
+              value: "a"
+      - actions:
+          - fastboot:flash:
+              partitions:
+                - partition: "system_b"
+                  file: "ubuntu.img"
+                  group: "ubuntu"
+        condition:
+          var: "slot"
+          value: "b"
+      - actions:
+          - fastboot:flash:
+              partitions:
+                - partition: "system_a"
+                  file: "ubuntu.img"
+                  group: "ubuntu"
+        condition:
+          var: "slot"
+          value: "a"
+      - actions:
+          - fastboot:format:
+              partition: "userdata"
+              type: "ext4"
+        condition:
+          var: "wipe"
+          value: true
+      - actions:
+          - fastboot:reboot:
+        fallback:
+          - core:user_action:
+              action: "boot"
+    slideshow: []
