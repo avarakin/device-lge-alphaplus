@@ -1,6 +1,8 @@
 # Ubuntu Touch on the LG G8 (alphaplus)
 
-
+## Branches
+- `halium-13.0`: Halium / Ubuntu Touch (tested).
+- `sailfish-hybris`: experimental, Sailfish OS / libhybris. Nothing here has been tested yet.
 
 ## Current capabilities
 
@@ -10,7 +12,6 @@ Halium 13 is functional (it boots, loads the environment, and provides early acc
 
 Installation instructions: see [INSTALL.md](INSTALL.md).
 
-Minimal overlays are up now
 
 |Status|Meaning|
 |-|-|
