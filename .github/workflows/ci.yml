@@ -44,17 +44,19 @@ jobs:
         run: |
           git clone -b "$ADAPTATION_TOOLS_BRANCH" \
             https://gitlab.com/ubports/community-ports/halium-generic-adaptation-build-tools.git \
-            build
+            device/lge/alphaplus/build
 
       - name: Run build script
+        working-directory: device/lge/alphaplus
         run: |
+          chmod +x build.sh
           ./build.sh
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: halium-build-out
-          path: out/*
+          path: device/lge/alphaplus/out/*
 
   flashable:
     runs-on: ubuntu-22.04
@@ -70,7 +72,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: halium-build-out
-          path: out
+          path: device/lge/alphaplus/out
 
       - name: Install packaging tools
         run: |
@@ -88,7 +90,7 @@ jobs:
       - name: Prepare flashable images
         run: |
           DEVICE="$(source device/lge/alphaplus/deviceinfo && echo "$deviceinfo_codename")"
-          ./build/prepare-fake-ota.sh "out/device_${DEVICE}.tar.xz" ota
+          ./build/prepare-fake-ota.sh "device/lge/alphaplus/out/device_${DEVICE}.tar.xz" ota
           mkdir -p out
           ./build/system-image-from-ota.sh ota/ubuntu_command out
           mv out/rootfs.img out/ubuntu.img
