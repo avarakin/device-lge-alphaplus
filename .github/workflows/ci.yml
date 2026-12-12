@@ -1,0 +1,104 @@
+name: Halium Adaptation CI
+
+on:
+  push:
+    branches:
+      - main
+      - halium-13.0
+      - sailfish-hybris
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  ADAPTATION_TOOLS_BRANCH: main
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+        with:
+          path: device/lge/alphaplus
+
+      - name: Checkout kernel (sailfish-hybris)
+        uses: actions/checkout@v4
+        with:
+          repository: linkz1201/kernel-lge-sm8150
+          ref: sailfish-hybris
+          path: kernel/lge/sm8150
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ca-certificates cpio curl \
+            fakeroot flex git kmod libelf-dev libssl-dev libtinfo5 lz4 \
+            python2 python3 sudo unzip wget xz-utils pahole libbpf-dev
+          sudo ln -sf /usr/bin/python2 /usr/bin/python
+
+      - name: Clone adaptation build tools
+        run: |
+          git clone -b "$ADAPTATION_TOOLS_BRANCH" \
+            https://gitlab.com/ubports/community-ports/halium-generic-adaptation-build-tools.git \
+            build
+
+      - name: Run build script
+        run: |
+          ./build.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: halium-build-out
+          path: out/*
+
+  flashable:
+    runs-on: ubuntu-22.04
+    needs: build
+    continue-on-error: true
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+        with:
+          path: device/lge/alphaplus
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: halium-build-out
+          path: out
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates fakeroot git android-sdk-libsparse-utils \
+            jq sudo wget xz-utils zstd e2fsprogs
+
+      - name: Clone adaptation build tools
+        run: |
+          git clone -b "$ADAPTATION_TOOLS_BRANCH" \
+            https://gitlab.com/ubports/community-ports/halium-generic-adaptation-build-tools.git \
+            build
+
+      - name: Prepare flashable images
+        run: |
+          DEVICE="$(source device/lge/alphaplus/deviceinfo && echo "$deviceinfo_codename")"
+          ./build/prepare-fake-ota.sh "out/device_${DEVICE}.tar.xz" ota
+          mkdir -p out
+          ./build/system-image-from-ota.sh ota/ubuntu_command out
+          mv out/rootfs.img out/ubuntu.img
+          zstd -19 -T2 out/ubuntu.img -o out/ubuntu.img.zst
+          rm -f out/ubuntu.img out/system.img
+
+      - name: Upload flashable artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: halium-flashable-images
+          path: |
+            out/*boot.img
+            out/ubuntu.img.zst
