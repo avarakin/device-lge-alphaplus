@@ -96,12 +96,13 @@ jobs:
       - name: Prepare flashable images
         run: |
           DEVICE="$(source device/lge/alphaplus/deviceinfo && echo "$deviceinfo_codename")"
+          cp device/lge/alphaplus/deviceinfo ./deviceinfo
           ./build/prepare-fake-ota.sh "device/lge/alphaplus/out/device_${DEVICE}.tar.xz" ota
           mkdir -p out
           ./build/system-image-from-ota.sh ota/ubuntu_command out
           mv out/rootfs.img out/ubuntu.img
           zstd -19 -T2 out/ubuntu.img -o out/ubuntu.img.zst
-          rm -f out/ubuntu.img out/system.img
+          rm -f out/ubuntu.img out/system.img ./deviceinfo
 
       - name: Upload flashable artifacts
         uses: actions/upload-artifact@v4
