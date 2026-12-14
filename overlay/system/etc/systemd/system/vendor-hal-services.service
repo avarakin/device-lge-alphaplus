@@ -1,0 +1,12 @@
+[Unit]
+Description=Start vendor HAL services (hwcomposer + display allocator) the Halium container never triggers
+After=local-fs.target lxc-android-config.service
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/vendor-hal-fix/start-vendor-hal.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
