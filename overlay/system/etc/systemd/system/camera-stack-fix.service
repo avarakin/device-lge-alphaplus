@@ -1,0 +1,12 @@
+[Unit]
+Description=Camera stack bring-up (ICU overlay + subsystem holders + qrtr-ns + linker namespace fix + camera sequence)
+After=lxc-android-config.service
+Wants=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/camera-stack/camera-stack-start.sh
+
+[Install]
+WantedBy=multi-user.target
