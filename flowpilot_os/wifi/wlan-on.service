@@ -1,0 +1,13 @@
+[Unit]
+Description=Enable Qualcomm built-in WLAN (G8 WiFi bring-up)
+After=lxc-android-config.service
+Wants=lxc-android-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/userdata/g8-work/wifi/g8-wifi-bringup.sh
+RemainAfterExit=yes
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target
