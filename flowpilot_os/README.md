@@ -64,11 +64,19 @@ Paths are device-absolute; files marked (root) deploy via sudo.
 - `g8-battlog.service` — battery flight recorder (`battery.csv`)
 - `g8-clock-restore.service`, `g8-clock-save.service`, `g8-clock-save.timer` —
   poor-man's RTC (scripts in `persistent/`)
+- `g8-logind-bind.service` + `g8-logind.conf` — stray power-key guard: the
+  unit bind-mounts `g8-logind.conf` (deployed to
+  `/userdata/system-data/logind.conf`) over the read-only
+  `/etc/systemd/logind.conf`; `HandlePowerKey=ignore`, because the stock
+  short-press poweroff otherwise kills this headless car PC on any button
+  press (diagnosed 2026-12-18, COMMA_PORT.md §54). Emergency stop remains
+  the ~10 s hardware PMIC hold.
 
 Enable:
 
     systemctl enable g8-sunny.service g8-usb-host.service g8-audio-up.service \
-      g8-battlog.service g8-clock-restore.service g8-clock-save.timer
+      g8-battlog.service g8-clock-restore.service g8-clock-save.timer \
+      g8-logind-bind.service
 
 ### `wifi/`
 

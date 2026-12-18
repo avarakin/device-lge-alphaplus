@@ -1,0 +1,21 @@
+[Unit]
+Description=Bind userdata logind.conf over read-only rootfs (stray power-key guard)
+# Stock logind default is poweroff on a short press; on this headless car
+# port nothing intercepts the key, so a stray press (harness jostle, pocket)
+# powers the whole phone off (diagnosed 2026-12-18, COMMA_PORT.md §54).
+# Bind our HandlePowerKey=ignore config; Before=systemd-logind.service
+# keeps the bind ahead of logind at boot, so logind reads it first.
+# NOTE: do NOT add an ExecStartPost that restarts logind when the property
+# is not yet applied - with Before= that is a circular job dependency (the
+# unit waits for the restart, the restart waits for the unit): it deadlocked
+# live and would hang the next boot at sysinit (2026-12-18).
+After=local-fs.target
+Before=systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mountpoint -q /etc/systemd/logind.conf || mount --bind /userdata/system-data/logind.conf /etc/systemd/logind.conf'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
