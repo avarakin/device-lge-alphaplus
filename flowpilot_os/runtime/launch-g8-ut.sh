@@ -278,6 +278,16 @@ if [ "$SIM_MODE" = 1 ]; then
   sleep 2
 fi
 
+# Normal mode: block sunnylink churn (COMMA_PORT.md §55, 2026-12-18, user
+# decision "kill for good"). The device is unregistered (no SunnylinkDongleId),
+# so sunnylinkd's ws connect to athena.sunnylink.ai fails ~60 s after each
+# start and manage_sunnylinkd respawns it forever (~1.7% CPU). The tree
+# manager honors BLOCK (manager.py:131 `ignore += ...`), same mechanism the
+# sim recipe uses. Re-enable on a registered device by removing this export.
+if [ "$SIM_MODE" != 1 ]; then
+  export BLOCK="manage_sunnylinkd"
+fi
+
 # ============ UNIFIED DMS SWITCH (COMMA_PORT.md §50, 2026-12-17) ============
 # One switch, read here AND by g8-manager.py (this always exports it, so the
 # env is the single source of truth — the two readers cannot diverge):
