@@ -1,0 +1,15 @@
+[Unit]
+Description=LG G8 USB host mode + /dev/bus/usb nodes (panda via USB hub)
+After=local-fs.target
+Before=g8-sunny.service
+Conflicts=usb-moded.service
+
+[Service]
+Type=simple
+ExecStart=/userdata/g8-work/usb/g8-usb-host.sh
+Restart=always
+RestartSec=1
+TimeoutStopSec=3s
+
+[Install]
+WantedBy=multi-user.target

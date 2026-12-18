@@ -1,0 +1,38 @@
+[Unit]
+Description=sunnypilot on LG G8 / Ubuntu Touch (auto-start, replaces Ubuntu UI)
+# camera-stack-fix: qrtr-ns (IMU/GPS QRTR clients) + container camera bring-up
+# lxc-android-config: container for setprop ctl.stop of the camera provider/HWC
+# g8-clock-restore: sane clock before the daemons start (poor-man's RTC)
+# g8-usb-host: USB host asserted before pandad starts (panda via hub)
+# WiFi (wlan-on) is deliberately NOT a dependency: the stack works offline and
+# the upload daemons retry until OpenWrt_bgn associates (~30 s post-boot).
+After=lxc-android-config.service camera-stack-fix.service g8-clock-restore.service g8-usb-host.service
+Wants=lxc-android-config.service camera-stack-fix.service
+
+[Service]
+Type=simple
+User=root
+# System services get no HOME (sudo would set /root); openpilot resolves
+# params/models/logs via HOME — without this, Params() hits /.comma/params
+# on the read-only rootfs (EROFS) and manager.py dies at import.
+Environment=HOME=/root
+# Unified DMS switch (COMMA_PORT.md §50): 1=ON/BAU (code default in the
+# launcher + g8-manager.py), 0=OFF (driver camera off + DMS daemons off +
+# g8_dms_stub.py stand-ins keep engagement possible). CONFIGURED OFF per
+# user decision 2026-12-17. FLIP BACK TO BAU: delete this line (or set 1),
+# then: systemctl daemon-reload && systemctl restart g8-sunny.service.
+Environment=G8_DMS_ENABLE=0
+# --no-build: the tree is prebuilt; scons runs manually when the tree changes.
+# The launcher stops lightdm/vendor HALs, starts the DRM fd broker (magic.py),
+# the IMU + GPS runners, then execs the manager (this unit tracks it).
+ExecStart=/userdata/g8-work/runtime/launch-g8-ut.sh --no-build
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=300
+StartLimitBurst=10
+TimeoutStopSec=15s
+StandardOutput=append:/userdata/g8-work/sunny-boot.log
+StandardError=append:/userdata/g8-work/sunny-boot.log
+
+[Install]
+WantedBy=multi-user.target

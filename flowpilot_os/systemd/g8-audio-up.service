@@ -1,0 +1,17 @@
+[Unit]
+Description=LG G8 speaker bring-up + volume keeper (TFA9872 / SEC_MI2S / MultiMedia1)
+# The volume keeper must outlive the stack (soundd restarts re-open the PCM
+# stream, which resets the gated volume control to 0), hence Type=simple +
+# Restart=always like the other G8 keepers, not a oneshot.
+After=local-fs.target
+Before=g8-sunny.service
+
+[Service]
+Type=simple
+ExecStart=/userdata/g8-work/audio/g8-audio-up.sh
+Restart=always
+RestartSec=2
+TimeoutStopSec=3s
+
+[Install]
+WantedBy=multi-user.target

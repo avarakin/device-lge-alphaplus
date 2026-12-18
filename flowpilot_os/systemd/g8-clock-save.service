@@ -1,0 +1,6 @@
+[Unit]
+Description=LG G8 save system clock to last-good-time
+
+[Service]
+Type=oneshot
+ExecStart=/data/g8-persistent/g8-clock-save.sh

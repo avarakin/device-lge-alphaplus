@@ -1,0 +1,14 @@
+[Unit]
+Description=G8 battery flight recorder (battery.csv)
+# UT port of the AGNOS g8-battlog.service; interpreter is the system python
+# (stdlib only), CSV lives under /userdata/g8-work/battlog/ (§32).
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/bin/python3 /userdata/g8-work/battlog/g8-battlog.py
+Restart=always
+RestartSec=2
+Nice=19
+
+[Install]
+WantedBy=multi-user.target

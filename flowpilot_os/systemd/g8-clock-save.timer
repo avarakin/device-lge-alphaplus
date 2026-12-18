@@ -1,0 +1,9 @@
+[Unit]
+Description=LG G8 periodic clock save
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,1 @@
+phablet ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop lightdm, /usr/bin/systemctl start lightdm, /usr/bin/systemctl stop vendor-hal-services.service, /usr/bin/systemctl start vendor-hal-services.service, /usr/sbin/chroot /userdata/chroot *

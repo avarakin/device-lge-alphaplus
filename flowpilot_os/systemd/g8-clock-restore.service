@@ -1,0 +1,13 @@
+[Unit]
+Description=LG G8 restore system clock from last-good-time file
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-timesyncd.service
+
+[Service]
+Type=oneshot
+ExecStart=/data/g8-persistent/g8-clock-restore.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
