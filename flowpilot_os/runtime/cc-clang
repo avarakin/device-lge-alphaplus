@@ -1,0 +1,10 @@
+#!/bin/sh
+# cc-clang — CC shim for tinygrad's CPU compiler (dcache_flush in ops_qcom).
+# The UT host rootfs has no C compiler and / is read-only, so route to the
+# noble chroot's clang 18. compiler_cpu invokes us stdin->stdout ('-' '-o -')
+# with no temp files and no filesystem paths, so a plain chroot exec is
+# transparent. modeld runs as root, so chroot -- and the guarded /proc mount
+# that clang's -mcpu=native host detection reads -- are permitted. Idempotent
+# with the launcher's build-gate chroot mounts.
+mountpoint -q /userdata/chroot/proc 2>/dev/null || mount -t proc proc /userdata/chroot/proc 2>/dev/null || true
+exec /usr/sbin/chroot /userdata/chroot /usr/bin/clang "$@"

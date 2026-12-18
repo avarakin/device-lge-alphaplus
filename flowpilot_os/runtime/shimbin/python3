@@ -1,0 +1,14 @@
+#!/bin/sh
+# python3 shim (PATH-first, see launch-g8-ut.sh): route ONLY the sunnypilot
+# modeld_v2 entrypoint to the G8 bootstrap (qcom device mode); every other
+# python3 invocation passes straight through to the venv interpreter.
+# The tree's ./modeld bash wrapper execs modeld.py, whose shebang is
+# `#!/usr/bin/env python3`, so this is where the kernel lands for modeld.
+VENV_PYTHON=/userdata/g8-work/venv/bin/python3
+BOOTSTRAP=/userdata/g8-work/runtime/modeld_bootstrap.py
+for _arg in "$@"; do
+  case "$_arg" in
+    */modeld_v2/modeld.py) exec "$VENV_PYTHON" "$BOOTSTRAP" "$@" ;;
+  esac
+done
+exec "$VENV_PYTHON" "$@"
