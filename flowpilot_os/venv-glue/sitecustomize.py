@@ -211,7 +211,8 @@ def _post_ui_state(module) -> None:
         was = getattr(self, "_awake", None)
         r = _orig(self, on, _ui_state)
         now = getattr(self, "_awake", None)
-        if was is not None and now is not None and now != was:
+        if was is not None and now is not None and now != was \
+                and os.path.exists(_CTL_SOCK):
             if was and not now:
                 threading.Thread(target=_blank_sequence, args=(self,),
                                  daemon=True).start()
