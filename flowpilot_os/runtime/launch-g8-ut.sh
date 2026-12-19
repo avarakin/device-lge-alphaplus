@@ -284,8 +284,10 @@ fi
 # start and manage_sunnylinkd respawns it forever (~1.7% CPU). The tree
 # manager honors BLOCK (manager.py:131 `ignore += ...`), same mechanism the
 # sim recipe uses. Re-enable on a registered device by removing this export.
+# models_manager added 2026-12-18 (user decision): steady ~3% CPU model-
+# catalog churn on the bench device, no account/models to manage (~25 mA).
 if [ "$SIM_MODE" != 1 ]; then
-  export BLOCK="manage_sunnylinkd"
+  export BLOCK="manage_sunnylinkd,models_manager"
 fi
 
 # ============ UNIFIED DMS SWITCH (COMMA_PORT.md §50, 2026-12-17) ============
