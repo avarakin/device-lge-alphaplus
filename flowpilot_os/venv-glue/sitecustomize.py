@@ -38,6 +38,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 
 # ---------------------------------------------------------------- pandad shim
@@ -174,6 +175,27 @@ def _ctl_send(cmd: str, retries: int = 2) -> bool:
     return False
 
 
+_BLANK_SEQ_DELAYS = (0.0, 3.0, 5.0, 10.0, 20.0)
+
+
+def _blank_sequence(dev) -> None:
+    """Re-assert blank after the UI sleeps.
+
+    raylib can re-modeset the CRTC right after the sleep transition (observed
+    2026-12-18: single blank undone within seconds), so re-send over ~38 s;
+    blank() is idempotent on the live CRTC state. Abort as soon as the UI is
+    awake again (wake path owns the display then).
+    """
+    results = []
+    for d in _BLANK_SEQ_DELAYS:
+        if d:
+            time.sleep(d)
+        if getattr(dev, "_awake", True):
+            break
+        results.append(_ctl_send("blank", retries=1))
+    print(f"[g8-idle-blank] sleep -> blank seq ok={results}", file=sys.stderr)
+
+
 def _post_ui_state(module) -> None:
     src = getattr(module, "__file__", None)
     if src is None or _md5(src) != _UI_STATE_MD5:
@@ -191,8 +213,8 @@ def _post_ui_state(module) -> None:
         now = getattr(self, "_awake", None)
         if was is not None and now is not None and now != was:
             if was and not now:
-                ok = _ctl_send("blank", retries=2)
-                print(f"[g8-idle-blank] sleep -> blank ok={ok}", file=sys.stderr)
+                threading.Thread(target=_blank_sequence, args=(self,),
+                                 daemon=True).start()
             else:
                 ok = _ctl_send("unblank", retries=4)
                 print(f"[g8-idle-blank] wake -> unblank ok={ok}", file=sys.stderr)

@@ -157,17 +157,21 @@ class DrmCtl:
     return st
 
   def blank(self):
-    if self.saved is not None:
-      return {"ok": False, "error": "already blanked"}
     crtc_id = int(self.boot["crtc_id"])
     p = self._crtc()
     try:
       c = p.contents
+      fb = int(c.fb_id)
+      if fb == 0:
+        # Idempotent re-assert: already off (or raylib hasn't re-modeset).
+        self.last = {"action": "crtc_off", "ok": True,
+                     "note": "already blanked", "ts": time.time()}
+        return self.last
       m = drmModeModeInfo()
       ctypes.memmove(ctypes.byref(m), ctypes.byref(c.mode), ctypes.sizeof(m))
       self.saved = {
         "crtc_id": crtc_id, "conn_id": int(self.boot["connector_id"]),
-        "fb_id": int(c.fb_id), "x": int(c.x), "y": int(c.y), "mode": m,
+        "fb_id": fb, "x": int(c.x), "y": int(c.y), "mode": m,
       }
     finally:
       self.drm.drmModeFreeCrtc(p)
