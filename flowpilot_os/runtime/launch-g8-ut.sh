@@ -42,15 +42,6 @@ export BIG=1
 export SCALE=1.333333333333
 # raylib comma backend: renders via the DRM fd brokered by magic.py (/tmp/drmfd.sock)
 export RAYLIB_BACKEND=comma
-# G8_DRM_CTL_V1 (§55, 2026-12-18): magic.py display-pipeline control socket
-# (/tmp/g8-drm-ctl.sock) — blank/unblank/probe for the parked DSI-pipeline
-# power saving (validated ~100-110 mA). DISABLED per user decision: CRTC-off
-# blanking powers the panel down, and the touch IC tracks panel power (dmesg
-# sw42000 LCD_MODE/sleep_ctrl/touch_resume) — touch dies while blanked, so
-# touch-wake is impossible. Re-enable (uncomment) only with a touch-capable
-# blanking mode (LP-mode test pending) or an added wake path (power-key
-# listener). The idle-blank hook in sitecustomize no-ops without the socket.
-# export G8_DRM_CTL=1
 
 # G8 thermals: the kernel/DTB boots every core on the 'performance' governor,
 # which pins all 8 cores at max frequency even when idle (~84C of needless heat).

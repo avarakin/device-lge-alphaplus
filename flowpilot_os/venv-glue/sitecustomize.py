@@ -16,15 +16,12 @@ Hooks installed (rationale + measurements: COMMA_PORT.md §30/§31):
      get_screen_brightness to write the panel0-backlight sysfs (HardwarePc's
      base methods are no-ops). Port of AGNOS's system/hardware/g8/hardware.py
      implementation.
-  3. idle-blank bridge — openpilot.selfdrive.ui.ui_state: after load (md5
-     guarded), wrap Device._set_awake so the UI's sleep/wake transitions
-     drive magic.py's G8_DRM_CTL_V1 control socket (/tmp/g8-drm-ctl.sock):
-     sleep -> "blank" (CRTC off), wake -> "unblank" (restore, retry + log).
-     Validated 2026-12-18 (COMMA_PORT.md §55): blanking the DSI pipeline
-     while the UI sleeps saves ~100-110 mA parked (~25% of stack-up draw).
-     The old screen-blank PC-flip patch is obsolete — the tree's §31
-     wakefulness logic ("PC and not G8") now owns the sleep decision, and
-     the flip was a no-op after §31; the hook baseline moved with it.
+
+Removed 2026-12-18 (COMMA_PORT.md §55): the screen-blank ui_state PC-flip
+hook (drifted/inert — the tree's §31 wakefulness logic owns the sleep
+decision) and the idle-blank control-channel bridge (CRTC-off blanking
+sleeps the touch IC — dmesg sw42000 LCD_MODE/sleep_ctrl — killing
+touch-wake; disabled then removed per user decision).
 
 Removing the shims: delete this file (or the pandad-shim directory — hook 1
 no-ops without it) and restart g8-sunny.
@@ -34,12 +31,8 @@ import hashlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
-import json
 import os
-import socket
 import sys
-import threading
-import time
 
 # ---------------------------------------------------------------- pandad shim
 
@@ -48,14 +41,11 @@ _SHIM_FILE = "/userdata/g8-work/pandad-shim/pandad.py"
 _TREE_FILE = "/userdata/openpilot/openpilot/selfdrive/pandad/pandad.py"
 _BASELINE_MD5 = "2fb0664c9b3c5c91211ac62ca138d18c"
 
-# ------------------------------------------------- backlight sysfs + idle-blank
+# ------------------------------------------------------- backlight sysfs port
 
 _HW_MODULE = "openpilot.common.hardware"
-_UI_STATE_MODULE = "openpilot.selfdrive.ui.ui_state"
-_UI_STATE_MD5 = "a8c5f6f88e81fbfa89a7a7b9f6190cdf"
 _BL_ROOT = "/sys/class/backlight"
 _BL_PRIMARY = "panel0-backlight"
-_CTL_SOCK = "/tmp/g8-drm-ctl.sock"
 
 
 def _md5(path: str) -> str:
@@ -151,82 +141,6 @@ def _post_hardware(module) -> None:
     hw._g8_bl_patched = True
 
 
-def _ctl_send(cmd: str, retries: int = 2) -> bool:
-    """Fire-and-log a command on magic.py's control socket; True if ok.
-
-    No-op (False) when the socket is absent — the G8_DRM_CTL gate in the
-    launcher decides whether the bridge is live.
-    """
-    if not os.path.exists(_CTL_SOCK):
-        return False
-    for _ in range(max(1, retries)):
-        try:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.settimeout(2.0)
-            s.connect(_CTL_SOCK)
-            s.sendall((cmd + "\n").encode())
-            data = s.recv(4096)
-            s.close()
-            if json.loads(data.decode()).get("ok"):
-                return True
-        except Exception:
-            pass
-        time.sleep(0.3)
-    return False
-
-
-_BLANK_SEQ_DELAYS = (0.0, 3.0, 5.0, 10.0, 20.0)
-
-
-def _blank_sequence(dev) -> None:
-    """Re-assert blank after the UI sleeps.
-
-    raylib can re-modeset the CRTC right after the sleep transition (observed
-    2026-12-18: single blank undone within seconds), so re-send over ~38 s;
-    blank() is idempotent on the live CRTC state. Abort as soon as the UI is
-    awake again (wake path owns the display then).
-    """
-    results = []
-    for d in _BLANK_SEQ_DELAYS:
-        if d:
-            time.sleep(d)
-        if getattr(dev, "_awake", True):
-            break
-        results.append(_ctl_send("blank", retries=1))
-    print(f"[g8-idle-blank] sleep -> blank seq ok={results}", file=sys.stderr)
-
-
-def _post_ui_state(module) -> None:
-    src = getattr(module, "__file__", None)
-    if src is None or _md5(src) != _UI_STATE_MD5:
-        print(f"[g8-shim] idle-blank ui_state hook INACTIVE: {src} md5 drift",
-              file=sys.stderr)
-        return
-    dev = getattr(module, "Device", None)
-    orig = getattr(dev, "_set_awake", None) if dev is not None else None
-    if orig is None or getattr(orig, "_g8_idle_blank", False):
-        return
-
-    def _set_awake(self, on, _ui_state=None, _orig=orig):
-        was = getattr(self, "_awake", None)
-        r = _orig(self, on, _ui_state)
-        now = getattr(self, "_awake", None)
-        if was is not None and now is not None and now != was \
-                and os.path.exists(_CTL_SOCK):
-            if was and not now:
-                threading.Thread(target=_blank_sequence, args=(self,),
-                                 daemon=True).start()
-            else:
-                ok = _ctl_send("unblank", retries=4)
-                print(f"[g8-idle-blank] wake -> unblank ok={ok}", file=sys.stderr)
-        return r
-
-    _set_awake._g8_idle_blank = True
-    dev._set_awake = _set_awake
-    print("[g8-shim] idle-blank ui_state hook ACTIVE (sleep -> blank / "
-          "wake -> unblank via G8_DRM_CTL)", file=sys.stderr)
-
-
 class _PostLoadLoader(importlib.abc.Loader):
     """Delegates to the original loader, then runs a post-import patch."""
 
@@ -253,19 +167,15 @@ class _PostLoadLoader(importlib.abc.Loader):
         return False
 
 
-class _G8ScreenFinder(importlib.abc.MetaPathFinder):
+class _G8HardwareFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == _HW_MODULE:
-            post = _post_hardware
-        elif fullname == _UI_STATE_MODULE:
-            post = _post_ui_state
-        else:
+        if fullname != _HW_MODULE:
             return None
         # PathFinder (not importlib.util.find_spec) — no meta_path recursion.
         spec = importlib.machinery.PathFinder.find_spec(fullname, path)
         if spec is None or spec.loader is None:
             return None
-        spec.loader = _PostLoadLoader(spec.loader, post)
+        spec.loader = _PostLoadLoader(spec.loader, _post_hardware)
         return spec
 
 
@@ -278,8 +188,8 @@ def _install() -> None:
         if _tree_drifted() and os.path.isfile(_SHIM_FILE):
             print(f"[g8-shim] pandad shim INACTIVE: {_TREE_FILE} md5 != "
                   f"{_BASELINE_MD5} (using stock pandad)", file=sys.stderr)
-    if not any(isinstance(f, _G8ScreenFinder) for f in sys.meta_path):
-        sys.meta_path.insert(0, _G8ScreenFinder())
+    if not any(isinstance(f, _G8HardwareFinder) for f in sys.meta_path):
+        sys.meta_path.insert(0, _G8HardwareFinder())
 
 
 _install()
