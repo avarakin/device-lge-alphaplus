@@ -42,6 +42,11 @@ export BIG=1
 export SCALE=1.333333333333
 # raylib comma backend: renders via the DRM fd brokered by magic.py (/tmp/drmfd.sock)
 export RAYLIB_BACKEND=comma
+# G8_DRM_CTL_V1 (§55 experiment, 2026-12-18): magic.py display-pipeline control
+# socket (/tmp/g8-drm-ctl.sock) — manual blank/unblank/probe for measuring the
+# parked DSI-pipeline power cost; UI-sleep auto-blanking follow-up depends on
+# it. Experiment gate: remove once the experiment concludes.
+export G8_DRM_CTL=1
 
 # G8 thermals: the kernel/DTB boots every core on the 'performance' governor,
 # which pins all 8 cores at max frequency even when idle (~84C of needless heat).

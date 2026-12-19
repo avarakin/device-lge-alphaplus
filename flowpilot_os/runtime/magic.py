@@ -59,6 +59,18 @@ def main():
   except Exception as e:
     print(f"G8_DRM_BOOTSTRAP_V1 FAIL {type(e).__name__}: {e}", flush=True)
     raise
+  # G8_DRM_CTL_V1 (COMMA_PORT.md §55 experiment): display-pipeline control
+  # channel — manual blank/unblank/probe over /tmp/g8-drm-ctl.sock, gated by
+  # G8_DRM_CTL=1 in the launcher. Validates the parked-pipeline power saving
+  # before automating blanking on the UI's sleep transitions.
+  if os.environ.get("G8_DRM_CTL") == "1":
+    try:
+      from g8_drm_ctl import serve as _ctl_serve
+      threading.Thread(target=_ctl_serve,
+                       args=(drm_master, g8_drm_bootstrap_state),
+                       daemon=True).start()
+    except Exception as e:
+      print(f"G8_DRM_CTL_V1 FAIL {type(e).__name__}: {e}", flush=True)
   try:
     os.unlink(SOCK_PATH)
   except FileNotFoundError:
