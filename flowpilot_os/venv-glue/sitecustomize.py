@@ -11,18 +11,20 @@ Hooks installed (rationale + measurements: COMMA_PORT.md §30/§31):
      replaces openpilot.selfdrive.pandad.pandad while the tree file's md5
      matches the baseline. Fixes the no-panda hot retry loop (~86% of a core)
      and its cloudlog flood (~18% on logmessaged). AGNOS fork fix, ported.
-  2. screen-blank hooks — AGNOS parity for the idle display timeout:
-     a) openpilot.common.hardware: after load, patch the HARDWARE instance's
-        set_display_power/set_screen_brightness/get_screen_brightness to write
-        the panel0-backlight sysfs (HardwarePc's base methods are no-ops).
-        Port of AGNOS's system/hardware/g8/hardware.py implementation.
-     b) openpilot.selfdrive.ui.ui_state: after load, set the module's PC
-        global to False so the wakefulness trigger
-          self._set_awake(ui_state.ignition or not interaction_timeout or PC)
-        evaluates like AGNOS: offroad idle 30 s -> sleep -> display power off
-        (bl_power=4) + rendering stops; touch resets the timer; ignition (and
-        the 10 s onroad timeout) keep the screen on. PC occurs exactly twice
-        in the file (import + this trigger), so the global flip is surgical.
+  2. backlight sysfs port — openpilot.common.hardware: after load, patch the
+     HARDWARE instance's set_display_power/set_screen_brightness/
+     get_screen_brightness to write the panel0-backlight sysfs (HardwarePc's
+     base methods are no-ops). Port of AGNOS's system/hardware/g8/hardware.py
+     implementation.
+  3. idle-blank bridge — openpilot.selfdrive.ui.ui_state: after load (md5
+     guarded), wrap Device._set_awake so the UI's sleep/wake transitions
+     drive magic.py's G8_DRM_CTL_V1 control socket (/tmp/g8-drm-ctl.sock):
+     sleep -> "blank" (CRTC off), wake -> "unblank" (restore, retry + log).
+     Validated 2026-12-18 (COMMA_PORT.md §55): blanking the DSI pipeline
+     while the UI sleeps saves ~100-110 mA parked (~25% of stack-up draw).
+     The old screen-blank PC-flip patch is obsolete — the tree's §31
+     wakefulness logic ("PC and not G8") now owns the sleep decision, and
+     the flip was a no-op after §31; the hook baseline moved with it.
 
 Removing the shims: delete this file (or the pandad-shim directory — hook 1
 no-ops without it) and restart g8-sunny.
@@ -32,8 +34,11 @@ import hashlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
+import json
 import os
+import socket
 import sys
+import time
 
 # ---------------------------------------------------------------- pandad shim
 
@@ -42,13 +47,14 @@ _SHIM_FILE = "/userdata/g8-work/pandad-shim/pandad.py"
 _TREE_FILE = "/userdata/openpilot/openpilot/selfdrive/pandad/pandad.py"
 _BASELINE_MD5 = "2fb0664c9b3c5c91211ac62ca138d18c"
 
-# ------------------------------------------------------------- screen-blank
+# ------------------------------------------------- backlight sysfs + idle-blank
 
 _HW_MODULE = "openpilot.common.hardware"
 _UI_STATE_MODULE = "openpilot.selfdrive.ui.ui_state"
-_UI_STATE_MD5 = "689c5d51cddb5dc235b031bc380f27c1"
+_UI_STATE_MD5 = "a8c5f6f88e81fbfa89a7a7b9f6190cdf"
 _BL_ROOT = "/sys/class/backlight"
 _BL_PRIMARY = "panel0-backlight"
+_CTL_SOCK = "/tmp/g8-drm-ctl.sock"
 
 
 def _md5(path: str) -> str:
@@ -144,15 +150,58 @@ def _post_hardware(module) -> None:
     hw._g8_bl_patched = True
 
 
+def _ctl_send(cmd: str, retries: int = 2) -> bool:
+    """Fire-and-log a command on magic.py's control socket; True if ok.
+
+    No-op (False) when the socket is absent — the G8_DRM_CTL gate in the
+    launcher decides whether the bridge is live.
+    """
+    if not os.path.exists(_CTL_SOCK):
+        return False
+    for _ in range(max(1, retries)):
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(2.0)
+            s.connect(_CTL_SOCK)
+            s.sendall((cmd + "\n").encode())
+            data = s.recv(4096)
+            s.close()
+            if json.loads(data.decode()).get("ok"):
+                return True
+        except Exception:
+            pass
+        time.sleep(0.3)
+    return False
+
+
 def _post_ui_state(module) -> None:
     src = getattr(module, "__file__", None)
     if src is None or _md5(src) != _UI_STATE_MD5:
-        print(f"[g8-shim] screen-blank ui_state patch INACTIVE: {src} md5 drift "
-              "(UI stays always-awake)", file=sys.stderr)
+        print(f"[g8-shim] idle-blank ui_state hook INACTIVE: {src} md5 drift",
+              file=sys.stderr)
         return
-    # PC occurs exactly twice in the baseline file (import + the wakefulness
-    # trigger); flipping the module global is the whole patch.
-    module.PC = False
+    dev = getattr(module, "Device", None)
+    orig = getattr(dev, "_set_awake", None) if dev is not None else None
+    if orig is None or getattr(orig, "_g8_idle_blank", False):
+        return
+
+    def _set_awake(self, on, _ui_state=None, _orig=orig):
+        was = getattr(self, "_awake", None)
+        r = _orig(self, on, _ui_state)
+        now = getattr(self, "_awake", None)
+        if was is not None and now is not None and now != was:
+            if was and not now:
+                ok = _ctl_send("blank", retries=2)
+                print(f"[g8-idle-blank] sleep -> blank ok={ok}", file=sys.stderr)
+            else:
+                ok = _ctl_send("unblank", retries=4)
+                print(f"[g8-idle-blank] wake -> unblank ok={ok}", file=sys.stderr)
+        return r
+
+    _set_awake._g8_idle_blank = True
+    dev._set_awake = _set_awake
+    print("[g8-shim] idle-blank ui_state hook ACTIVE (sleep -> blank / "
+          "wake -> unblank via G8_DRM_CTL)", file=sys.stderr)
 
 
 class _PostLoadLoader(importlib.abc.Loader):
