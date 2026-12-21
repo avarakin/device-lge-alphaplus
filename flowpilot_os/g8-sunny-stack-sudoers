@@ -1,0 +1,9 @@
+# sunny stack (user comma) - narrow NOPASSWD for the stack\x27s privileged
+# orchestration calls only (COMMA_PORT.md §58). Everything else stays
+# password sudo. setprop needs no rule (property store accepts comma); the
+# return-to-DM path is path-activated (g8-return-to-dm.path), no sudo.
+comma ALL=(root) NOPASSWD: /usr/bin/systemctl stop lightdm.service, /usr/bin/systemctl stop vendor-hal-services.service, /usr/bin/systemctl start g8-drm-broker.service
+# cc-clang (tinygrad CPU compiler shim): modeld runs as comma since the de-root
+# (COMMA_PORT.md §58); the chrooted clang-18 route + its guarded /proc mount
+# need root. Narrow: only this chroot+clang invocation and this exact mount.
+comma ALL=(root) NOPASSWD: /usr/sbin/chroot /userdata/chroot /usr/bin/clang *, /usr/bin/mount -t proc proc /userdata/chroot/proc

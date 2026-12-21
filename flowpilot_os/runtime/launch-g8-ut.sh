@@ -43,14 +43,9 @@ export SCALE=1.333333333333
 # raylib comma backend: renders via the DRM fd brokered by magic.py (/tmp/drmfd.sock)
 export RAYLIB_BACKEND=comma
 
-# G8 thermals: the kernel/DTB boots every core on the 'performance' governor,
-# which pins all 8 cores at max frequency even when idle (~84C of needless heat).
-# Switch to schedutil so idle cores fall to minimum while busy cores still boost
-# (UI fps is unaffected). Nothing in userspace sets this, so it resets on reboot;
-# re-apply it here. Harmless if already schedutil or if not writable.
-for _gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-  [ -w "$_gov" ] && echo schedutil > "$_gov" 2>/dev/null || true
-done
+# G8 thermals: the kernel/DTB boots every core on the 'performance' governor
+# (~84C of needless heat). schedutil is applied by g8-drm-broker.service's
+# ExecStartPre (root — sysfs is root-only; the stack runs as comma).
 
 # Orphan sweep: daemons from a previous run (plannerd, locationd, paramsd,
 # statsd, logmessaged, loggerd.deleter) get reparented to init when their
@@ -91,9 +86,8 @@ mkdir -p /data/safe_staging /data/media/0/realdata
 
 # /dev is tmpfs: udev never creates the v4l by-path symlinks that camerad's
 # spectra.cc opens (both our tree's and the G8 port's copy use these names).
-mkdir -p /dev/v4l/by-path
-ln -sfn /dev/video0 "/dev/v4l/by-path/platform-soc:qcom_cam-req-mgr-video-index0"
-ln -sfn /dev/video1 "/dev/v4l/by-path/platform-cam_sync-video-index0"
+# /dev/v4l/by-path camera-name symlinks: created by g8-drm-broker.service's
+# ExecStartPre (root — /dev is root-only; the stack runs as comma).
 
 # incremental build; clang toolchain lives in the chroot (host rootfs is space-constrained)
 # tinygrad model compilation skipped by default: the 70MB driving model is heavy on
@@ -116,7 +110,7 @@ fi
 
 # take the panel: stop the Ubuntu UI + vendor HALs so the DRM fd broker can own card0
 if [ "${1:-}" != "--keep-ubuntu-ui" ]; then
-  sudo systemctl stop lightdm 2>/dev/null || true
+  sudo systemctl stop lightdm.service 2>/dev/null || true
   sudo systemctl stop vendor-hal-services.service 2>/dev/null || true
   # The Android HWC2 composer (init-managed: vendor.hwcomposer-2-4) holds DRM
   # master and survives the unit stop. ctl.stop it via the shared property
@@ -172,30 +166,20 @@ if [ -w "$BL/bl_power" ]; then echo 0 > "$BL/bl_power" 2>/dev/null || true; fi
 # LP-recovery latches the backlight.
 
 if [ "${1:-}" != "--keep-ubuntu-ui" ]; then
-  echo "[g8-ut] starting DRM fd broker (magic.py)..."
-  setsid python3 -u "$WORK/runtime/magic.py" > "$WORK/magic.log" 2>&1 < /dev/null &
+  # DRM fd broker = g8-drm-broker.service (ROOT unit): magic.py takes DRM
+  # master, bootstraps the DSI-1 1440x3120 modeset, brokers the fd to raylib
+  # (comma backend) over /tmp/drmfd.sock (chmod 0666 — the comma-run UI
+  # connects), and keeps the panel backlight applied. The stack (comma) only
+  # waits for the broker — it never spawns or kills it.
+  if ! systemctl is-active --quiet g8-drm-broker.service; then
+    echo "[g8-ut] starting DRM fd broker (g8-drm-broker)..."
+    sudo systemctl start g8-drm-broker.service  # NOPASSWD: g8-sunny-stack sudoers
+  fi
   for _ in $(seq 1 30); do
-    grep -q "socket listening" "$WORK/magic.log" 2>/dev/null && break
+    [ -S /tmp/drmfd.sock ] && break
     sleep 1
   done
-  tail -2 "$WORK/magic.log" 2>/dev/null
-
-  # G8 delayed brightness setter: magic's bootstrap LP-recovery latches the
-  # panel backlight (allow_bl_update=true); writes after that are applied for
-  # real. Write once immediately, then again once the UI is rendering.
-  (
-    g8_brightness() {
-      echo 136 > "$BL/brightness" 2>/dev/null || true
-      echo 255 > "$BL-ex/brightness" 2>/dev/null || true
-    }
-    g8_brightness
-    for _ in $(seq 1 24); do
-      pgrep -f "selfdrive.u[i]" >/dev/null 2>&1 && break
-      sleep 5
-    done
-    sleep 5
-    g8_brightness
-  ) &
+  [ -S /tmp/drmfd.sock ] || echo "[g8-ut] WARNING: DRM broker socket not up after 30s"
 fi
 
 # G8 camera config: the out-of-tree port only loads the G8 sensor/slot path with
@@ -223,6 +207,14 @@ export G8_DYNAMIC_AWB_ROAD=1 G8_IMX520_AWB_MAINLIKE=1 G8_IMX520_NATIVE_CCM=1
 # The --sim block below overrides BLOCK for sim runs.
 export BLOCK="micd,models_manager,encoderd"
 
+# --sim arg parsing (moved up 2026-12-19: the IMU/GPS sim guards below need
+# SIM_MODE before their sections; it was parsed after them — guards failed
+# open and the native runners started alongside the fake car).
+SIM_MODE=0
+for _a in "$@"; do
+  [ "$_a" = "--sim" ] && SIM_MODE=1
+done
+
 # G8 IMU: the tree's sensord is disabled on this port (process_config gates it
 # `enabled=not PC`; we run HardwarePc) and its LSM6DS3/I2C-bus-1/GPIO-84 path
 # doesn't exist on the G8. The phone's ICM-426xx accel+gyro is streamed by the
@@ -235,7 +227,9 @@ export BLOCK="micd,models_manager,encoderd"
 # 2026-12-16: ~97 Hz accel+gyro, rest gravity norm 9.82, InvenSense SUIDs
 # match, status-0 saturated-gyro frames dropped. Rate knob: G8_SSC_IMU_RATE
 # (default 100). Restart manually: pkill -f g8_ssc[.]py (launcher respawns).
-if [ -x "$WORK/imu/g8-ssc-sensord-run.sh" ]; then
+# --sim: the fake car (SimulatedSensors) owns imu+gps — native runners would
+# MultiplePublishersError against it (2026-12-19 sim collision).
+if [ "${SIM_MODE:-0}" != 1 ] && [ -x "$WORK/imu/g8-ssc-sensord-run.sh" ]; then
   pgrep -f "g8_ssc[.]py" >/dev/null 2>&1 || setsid nohup "$WORK/imu/g8-ssc-sensord-run.sh" > "$WORK/imu/ssc-sensord.log" 2>&1 &
 fi
 
@@ -249,7 +243,7 @@ fi
 # running; g8gpsd self-heals via its 5 s helper-restart loop while that settles).
 # Indoor cold start may not yield a FIX (needs sky view); READY/STATE/SV still flow.
 # Restart manually: pkill -f g8gpsd[.]py (launcher respawns).
-if [ -x "$WORK/gps/g8gpsd-run.sh" ]; then
+if [ "${SIM_MODE:-0}" != 1 ] && [ -x "$WORK/gps/g8gpsd-run.sh" ]; then
   pgrep -f "g8gpsd[.]py" >/dev/null 2>&1 || setsid nohup "$WORK/gps/g8gpsd-run.sh" > "$WORK/gps/g8gpsd.log" 2>&1 &
 fi
 
@@ -263,18 +257,18 @@ fi
 # micd/soundd now use the REAL sounddevice backend (G8_AUDIO_DUMMY=1 opts back
 # into the silent shim); the mic capture path (TX widgets / SPL) is deferred,
 # so micd runs on an unrouted input until then.
-SIM_MODE=0
-for _a in "$@"; do
-  [ "$_a" = "--sim" ] && SIM_MODE=1
-done
 if [ "$SIM_MODE" = 1 ]; then
   export PASSIVE=0 NOBOARD=1 SIMULATION=1 SKIP_FW_QUERY=1 FINGERPRINT=HONDA_CIVIC_2022
   export BLOCK="loggerd,encoderd,manage_athenad,manage_sunnylinkd,modeld,models_manager"
   export G8_AGNOS=1 DISABLE_WIDE_ROAD=1 DISABLE_DRIVER=1
   echo "[g8-ut] sim: setting params (terms/calib/toggles)..."
   python3 -c "from openpilot.selfdrive.test.helpers import set_params_enabled; set_params_enabled()"
-  echo "[g8-ut] sim: starting fake car (g8_sim_drive.py)..."
-  setsid python3 -u "$WORK/runtime/g8_sim_drive.py" > "$WORK/sim-drive.log" 2>&1 < /dev/null &
+  if pgrep -f "g8_sim_dri[ve]" >/dev/null 2>&1; then
+    echo "[g8-ut] sim: fake car already running (role pass)"
+  else
+    echo "[g8-ut] sim: starting fake car (g8_sim_drive.py)..."
+    setsid python3 -u "$WORK/runtime/g8_sim_drive.py" > "$WORK/sim-drive.log" 2>&1 < /dev/null &
+  fi
   sleep 2
 fi
 
@@ -287,7 +281,10 @@ fi
 # models_manager added 2026-12-18 (user decision): steady ~3% CPU model-
 # catalog churn on the bench device, no account/models to manage (~25 mA).
 if [ "$SIM_MODE" != 1 ]; then
-  export BLOCK="manage_sunnylinkd,models_manager"
+  # §55 must NOT clobber §34 (line 208): keep micd+encoderd blocked, else the
+  # 2026-12-19 overwrite re-enabled encoderd (~1.7c software road-video encode)
+  # and un-blocked micd (crash-loops on unrouted input → the micd complaint).
+  export BLOCK="manage_sunnylinkd,models_manager,micd,encoderd"
 fi
 
 # ============ UNIFIED DMS SWITCH (COMMA_PORT.md §50, 2026-12-17) ============
@@ -313,8 +310,15 @@ if [ "$G8_DMS_ENABLE" = 1 ]; then
   echo "[g8-ut] DMS switch: ON (BAU: camera+model on, real DMS)"
 else
   export DISABLE_DRIVER=1
-  pgrep -f "g8_dms_stub[.]py" >/dev/null 2>&1 || setsid nohup "$WORK/venv/bin/python3" "$WORK/runtime/g8_dms_stub.py" > "$WORK/runtime/dms-stub.log" 2>&1 < /dev/null &
-  echo "[g8-ut] DMS switch: OFF (driver camera off, stub publisher up: driverMonitoringState+cabinCameraState @20Hz)"
+  # --sim: skip the stub — the fake car's SimulatedSensors publishes
+  # driverMonitoringState/cabinCameraState itself; two publishers race
+  # ("Killing old publisher" + MultiplePublishersError, 2026-12-19).
+  if [ "${SIM_MODE:-0}" != 1 ]; then
+    pgrep -f "g8_dms_stub[.]py" >/dev/null 2>&1 || setsid nohup "$WORK/venv/bin/python3" "$WORK/runtime/g8_dms_stub.py" > "$WORK/runtime/dms-stub.log" 2>&1 < /dev/null &
+    echo "[g8-ut] DMS switch: OFF (driver camera off, stub publisher up: driverMonitoringState+cabinCameraState @20Hz)"
+  else
+    echo "[g8-ut] DMS switch: OFF (sim: driver camera off; fake-car sensors own driverMonitoringState)"
+  fi
 fi
 
 # G8 DMS (2026-12-16, COMMA_PORT.md §35): the tree gates dmonitoringmodeld/

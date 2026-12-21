@@ -1,5 +1,5 @@
 [Unit]
-Description=sunnypilot on LG G8 / Ubuntu Touch (auto-start, replaces Ubuntu UI)
+Description=sunnypilot on LG G8 / Ubuntu Touch (started by g8-chooser; runs as comma)
 # camera-stack-fix: qrtr-ns (IMU/GPS QRTR clients) + container camera bring-up
 # lxc-android-config: container for setprop ctl.stop of the camera provider/HWC
 # g8-clock-restore: sane clock before the daemons start (poor-man's RTC)
@@ -11,11 +11,15 @@ Wants=lxc-android-config.service camera-stack-fix.service
 
 [Service]
 Type=simple
-User=root
-# System services get no HOME (sudo would set /root); openpilot resolves
-# params/models/logs via HOME — without this, Params() hits /.comma/params
-# on the read-only rootfs (EROFS) and manager.py dies at import.
-Environment=HOME=/root
+# The stack runs unprivileged (COMMA_PORT.md §58, AGNOS-style): comma needs
+# video/render/audio/android_input group access + the narrow NOPASSWD rules in
+# /etc/sudoers.d/g8-sunny-stack for the launcher's privileged orchestration
+# calls (systemctl stop lightdm/vendor-hal, systemctl start g8-drm-broker).
+User=comma
+# HOME drives params/log/stats/media resolution ($HOME/.comma/*). /home/comma
+# is on the writable userdata fs (rootfs / is ro) — same reason as the old
+# HOME=/root, minus the root ownership (all sunny data lives under comma).
+Environment=HOME=/home/comma
 # Unified DMS switch (COMMA_PORT.md §50): 1=ON/BAU (code default in the
 # launcher + g8-manager.py), 0=OFF (driver camera off + DMS daemons off +
 # g8_dms_stub.py stand-ins keep engagement possible). CONFIGURED OFF per
@@ -23,8 +27,9 @@ Environment=HOME=/root
 # then: systemctl daemon-reload && systemctl restart g8-sunny.service.
 Environment=G8_DMS_ENABLE=0
 # --no-build: the tree is prebuilt; scons runs manually when the tree changes.
-# The launcher stops lightdm/vendor HALs, starts the DRM fd broker (magic.py),
-# the IMU + GPS runners, then execs the manager (this unit tracks it).
+# The launcher waits for the DRM fd broker (g8-drm-broker.service, root),
+# stops lightdm/vendor HALs + camera stack, starts the IMU + GPS runners,
+# then execs the manager (this unit tracks it).
 ExecStart=/userdata/g8-work/runtime/launch-g8-ut.sh --no-build
 Restart=on-failure
 RestartSec=5

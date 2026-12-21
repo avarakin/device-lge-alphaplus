@@ -8,6 +8,24 @@ BACKLIGHT_POWER = "/sys/class/backlight/panel0-backlight/bl_power"
 BACKGROUND = "/usr/comma/bg.jpg"
 rl = None
 
+
+def _brightness_loop():
+  # Panel backlight: LG's driver defers brightness writes until its
+  # LP-recovery latches the backlight (continuous splash off), so an early
+  # write is overwritten. Re-write for ~2 min so the level lands regardless
+  # of latch/UI timing. Runs as root (g8-drm-broker unit) — sysfs is
+  # root-only; the stack (comma) cannot write these.
+  bl = "/sys/class/backlight/panel0-backlight"
+  for _ in range(12):
+    for path, val in ((bl + "/brightness", "136"), (bl + "-ex/brightness", "255")):
+      try:
+        with open(path, "w") as f:
+          f.write(val)
+      except Exception:
+        pass
+    time.sleep(10)
+
+
 def power_screen():
   try:
     with open("/sys/class/backlight/panel0-backlight/bl_power", "w") as f:
@@ -66,9 +84,14 @@ def main():
 
   server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
   server.bind(SOCK_PATH)
+  # The sunny stack runs as comma now: its UI process connects to this socket
+  # (and receives the DRM fd via SCM_RIGHTS), so the socket must be
+  # world-connectable. The fd handoff itself carries the privilege.
+  os.chmod(SOCK_PATH, 0o666)
   server.settimeout(0.1)
   server.listen(1)
   print("magic: socket listening", flush=True)
+  threading.Thread(target=_brightness_loop, daemon=True).start()
 
   clients = set()
   need_background = False

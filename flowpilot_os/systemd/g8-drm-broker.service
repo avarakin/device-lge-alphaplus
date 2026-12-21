@@ -1,0 +1,25 @@
+[Unit]
+Description=G8 DRM fd broker (magic.py) — DSI-1 modeset, fd broker, backlight (root glue; COMMA_PORT.md §58)
+# On-demand only: the chooser (boot path) and the sunny launcher start it.
+# Never run under the Ubuntu Touch UI — mir owns the panel there.
+
+[Service]
+Type=simple
+# Root-only prep (the stack runs as comma):
+#   - chmod /proc/cmdline world-readable (this kernel ships it 0400 root;
+#     manager get_serial + loggerd + others read it)
+#   - stop the Android HWC2 composer (holds DRM master)
+#   - schedutil governor (thermal), backlight power-on
+#   - backlight sysfs group-comma writable (the raylib comma backend opens
+#     bl_power/brightness itself; sysfs ships 0644 root)
+#   - /dev/v4l/by-path camera-name symlinks (camerad's spectra.cc opens these)
+# magic.py then modesets DSI-1, brokers the DRM fd over /tmp/drmfd.sock
+# (chmod 0666 so the comma-run UI can connect) and re-writes the brightness
+# until LG's driver latches it.
+ExecStartPre=/bin/sh -c 'chmod 0444 /proc/cmdline 2>/dev/null; setprop ctl.stop vendor.hwcomposer-2-4 2>/dev/null; for _ in $(seq 1 10); do pgrep -f "graphics.composer@2.[4]" >/dev/null 2>&1 || break; sleep 1; done; for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -w "$g" ] && echo schedutil > "$g" 2>/dev/null || true; done; echo 0 > /sys/class/backlight/panel0-backlight/bl_power 2>/dev/null || true; chgrp comma /sys/class/backlight/panel0-backlight/bl_power /sys/class/backlight/panel0-backlight/brightness 2>/dev/null; chmod g+w /sys/class/backlight/panel0-backlight/bl_power /sys/class/backlight/panel0-backlight/brightness 2>/dev/null; mkdir -p /dev/v4l/by-path; ln -sfn /dev/video0 "/dev/v4l/by-path/platform-soc:qcom_cam-req-mgr-video-index0"; ln -sfn /dev/video1 "/dev/v4l/by-path/platform-cam_sync-video-index0"'
+ExecStart=/usr/bin/python3 -u /userdata/g8-work/runtime/magic.py
+StandardOutput=append:/userdata/g8-work/magic-broker.log
+StandardError=append:/userdata/g8-work/magic-broker.log
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5s
