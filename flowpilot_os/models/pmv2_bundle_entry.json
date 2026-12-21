@@ -1,0 +1,30 @@
+{
+ "short_name": "PMV2",
+ "display_name": "Pop Model v2 (March 24, 2026)",
+ "is_20hz": true,
+ "is_big": false,
+ "ref": "62bf6fb072880905a4c490f0f4f4a6b3c23346ec",
+ "environment": "development",
+ "runner": "tinygrad",
+ "index": 59,
+ "minimum_selector_version": "21",
+ "generation": "12",
+ "build_time": "2026-10-13T06:40:20Z",
+ "overrides": {
+  "folder": "2026 World Models",
+  "lat": ".0",
+  "long": ".3"
+ },
+ "models": [
+  {
+   "type": "chunked",
+   "artifact": {
+    "file_name": "driving_pop_model_v2_march_24_2026_tinygrad.pkl",
+    "download_uri": {
+     "url": "https://huggingface.co/datasets/sunnypilot/sunnypilot_models_v1/resolve/main/models/recompiled44/model-Pop%20Model%20v2%20%28March%2024%2C%202026%29-142/driving_pop_model_v2_march_24_2026_tinygrad.pkl",
+     "sha256": "f315f08942a6deaf82209a81147110045ab6644dd87026e822b21fc5790dfecf"
+    }
+   }
+  }
+ ]
+}

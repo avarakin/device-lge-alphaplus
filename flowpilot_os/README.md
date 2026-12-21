@@ -245,6 +245,33 @@ clang++ 18): `selfdrive/pandad/` patched sources (`panda_comms.h/.cc` gain
 `build-pandad.sh`, and the prebuilt `out/pandad` (arm64). The shim prefers
 `G8_PANDAD_BIN` = this binary, falling back to the tree `./pandad`.
 
+### `camerad-port/` → `/userdata/g8-work/camerad-port/`
+
+The production camera daemon — §14 wiring: the tree builds **no camerad
+binary** on this port, and the tree's `camerad` path is a git-ignored
+symlink, `openpilot/system/camerad/camerad` →
+`/userdata/g8-work/camerad-port/out/camerad` (created manually on the
+reference device; the installer recreates it). Built out-of-tree (noble
+chroot + clang, `build-camerad.sh`): patched `system/camerad/` sources (G8
+sensor set — IMX363 road-only slot 0, no wide/driver collision; spectra +
+qcom2 camera paths), `include/` vendor media headers (`msm_media_info.h`,
+`msm_camera.h` — required to build), and `start/stop-camera-hal.sh` (HAL
+toggles for manual camerad runs). The launcher's G8 camera envs steer it;
+`camera-stack-fix` (above) brings the vendor stack up around it.
+
+### `models/` → `/userdata/g8-work/models/`
+
+Model build/registration tooling — **scripts only**; the heavy artifacts are
+gated prerequisites (see *Prerequisites*): `register_bundle.py` (PMV2
+catalog bundle → params, so the manager selects the tinygrad runner),
+`compile_warp_g8.py` / `repack_pmv2.py` / `prebuild_cache.py` /
+`rebaseline_pmv2.py` (compile, repack, prebuild, rebaseline the G8 model
+artifacts), `bench_pmv2.py` / `load_test_pmv2.py` / `diag_check.py` /
+`diag_check2.py` / `test_cc_shim.py` (bench + diagnostics), `flush_test.c`,
+`pmv2_bundle_entry.json` (bundle descriptor). The launcher's
+`LD_LIBRARY_PATH` also expects `models/qcomcl/libllvm-qcom.so` — a 36 MB
+vendor QCOM OpenCL library, not committed (prerequisite).
+
 ### `persistent/` → `/data/g8-persistent/` (root)
 
 - `g8-clock-restore.sh`, `g8-clock-save.sh`, `g8-setclock.sh` — RTC helper
@@ -270,6 +297,10 @@ Not in this branch:
   the device copy self-disables via its md5 guard.
 - **`graphics-libs/`** (70 MB glibc Adreno userspace) and **`bin/`** (81 MB uv
   toolchain) — too heavy to bundle; recover per *Prerequisites*.
+- **model artifacts** under `models/` on the device — `pmv2_g8.pkl` (93 MB),
+  `pmv2_popv2.pkl` (83 MB), `driving_warp_2016x1136_g8.pkl` (9.4 MB),
+  `qcomcl/libllvm-qcom.so` (36 MB), `tinymesa-25.2.7.2-*.whl` (39 MB) —
+  compiled/vendor artifacts; recover per *Prerequisites*.
 
 ## Prerequisites (gated by the installer, not deployed by it)
 

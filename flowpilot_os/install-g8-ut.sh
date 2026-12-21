@@ -163,7 +163,7 @@ log "system-data payloads deployed (bind sources + camera ICU libs)"
 
 # ---- 4. glue -> /userdata/g8-work -------------------------------------------
 mkdir -p "$WORK"
-for d in runtime wifi imu gps usb audio audio-dummy audio-libs battlog pandad-port src; do
+for d in runtime wifi imu gps usb audio audio-dummy audio-libs battlog pandad-port camerad-port models src; do
   if [ -d "$GLUE/$d" ]; then cp -a "$GLUE/$d" "$WORK/"; fi
 done
 if [ ! -f "$WORK/audio-libs/libportaudio.so.2.0.0" ]; then warn "audio-libs missing in branch"; fi
@@ -176,8 +176,20 @@ chmod +x "$WORK"/runtime/launch-g8-ut.sh "$WORK"/runtime/cc-clang \
          "$WORK"/wifi/g8-wifi-bringup.sh "$WORK"/usb/g8-usb-host.sh \
          "$WORK"/audio/g8-audio-up.sh "$WORK"/imu/g8-ssc-sensord-run.sh \
          "$WORK"/gps/g8gpsd-run.sh "$WORK"/pandad-port/build-pandad.sh \
-         "$WORK"/pandad-port/out/pandad 2>/dev/null || true
+         "$WORK"/pandad-port/out/pandad \
+         "$WORK"/camerad-port/build-camerad.sh "$WORK"/camerad-port/start-camera-hal.sh \
+         "$WORK"/camerad-port/stop-camera-hal.sh "$WORK"/camerad-port/out/camerad \
+         2>/dev/null || true
 log "glue deployed to $WORK"
+
+# §14: the tree's camerad path is a git-ignored symlink to the port-built
+# camerad (the tree builds no camerad binary on this port); recreate it.
+if [ -d "$TREE/openpilot/system/camerad" ] && [ -f "$WORK/camerad-port/out/camerad" ]; then
+  ln -sfn "$WORK/camerad-port/out/camerad" "$TREE/openpilot/system/camerad/camerad"
+  log "§14 camerad symlink -> camerad-port/out/camerad"
+elif [ -d "$TREE" ]; then
+  warn "tree camerad dir or camerad-port binary missing — §14 symlink not created"
+fi
 
 # ---- 5. clock scripts -> /data/g8-persistent --------------------------------
 mkdir -p "$PERSIST"
@@ -285,6 +297,7 @@ for m in lightdm.service display-manager.service usb-moded.service; do
 done
 printf '  comma: %s\n' "$(id comma | cut -d= -f2- | cut -c1-100)"
 if [ -d "$WORK/graphics-libs" ]; then log "graphics-libs present"; else warn "graphics-libs MISSING — copy from a working device before driving"; fi
+if [ -d "$WORK/models/qcomcl" ]; then log "models/qcomcl present"; else warn "models/qcomcl (libllvm-qcom.so) MISSING — copy from a working device (tinygrad QCOMCL renderer/compiler for modeld_v2, launcher LD_LIBRARY_PATH)"; fi
 if [ ! -d "$TREE" ]; then warn "tree MISSING — clone+build sunnypilot @ lg_g8_port before driving"; fi
 if [ ! -x "$VENV/bin/python3" ]; then warn "venv MISSING — create /userdata/g8-work/venv before driving"; fi
 log "done. Reboot to exercise the chooser: systemctl reboot"
