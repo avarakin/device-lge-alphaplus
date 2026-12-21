@@ -6,22 +6,53 @@ ThinQ (LM-G820*, codename `alphaplus`) with Ubuntu Touch installed.
 Companion to the in-tree changes: those live in the sunnypilot tree on branch
 `lg_g8_port` (repo: `avarakin/sunnypilot-G8-tracking`). This branch holds
 device/OS-side material only — launcher, service units, hardware bring-up
-daemons, venv import shims. Nothing here modifies the sunnypilot tree itself.
+daemons, boot chooser, venv import shims. Nothing here modifies the sunnypilot
+tree itself.
 
 Base: `main` @ `91c6dd7` (includes the merged PR #1 bring-up fixes and the
 camera-stack-fix enablement).
+
+**Device state: de-rooted (COMMA_PORT.md §57–§59, 2026-12-19).** The stack runs
+as user `comma` (uid 1002); root keeps only the DRM broker
+(`g8-drm-broker.service`). The boot entry is the `g8-chooser` DM menu
+(Ubuntu Touch / sunnypilot / Shutdown / Reboot, 5 s timeout →
+`/userdata/g8-work/last-session`); `g8-sunny.service` is **disabled** — the
+chooser starts it. Branch re-synced from the live device 2026-12-21 (capture
+diff: 5 files changed, 8 added).
 
 ## Dependencies
 
 - UT image built from this repo's `main` (Halium 13). The image provides
   `camera-stack-fix.service`, `vendor-hal-services` and
   `lxc-android-config.service` (the Android container hosting the WiFi/camera
-  vendor daemons); `g8-sunny.service` orders itself after them.
-- sunnypilot tree at `/userdata/openpilot` on branch `lg_g8_port`.
-- python3.12 venv at `/userdata/g8-work/venv` (venv creation is out of scope
-  for this branch).
-- No secrets: the WiFi PSK and SecOC keys are deliberately kept off this
-  branch and off the device.
+  vendor daemons), plus ~19 `/etc/*` **userdata bind-mounts**
+  (`/etc/systemd/system`, `/etc/systemd/logind.conf`,
+  `/etc/NetworkManager/system-connections`, `/etc/ssh`, …) — that is how `/etc`
+  customization persists while `/` (system_a) rests **read-only**. Boot
+  "seeding" restores image-era `/etc/systemd/system` files missing from the
+  userdata copy but never touches unit-level masks (§57.5).
+- `comma` user (uid 1002; groups `sudo adm dialout plugdev audio video netdev
+  systemd-journal android_input input render`) — created by
+  `install-g8-ut.sh`.
+- sunnypilot tree at `/userdata/openpilot` on branch `lg_g8_port`, prebuilt.
+- python3.12 venv at `/userdata/g8-work/venv` (uv-managed; creation out of
+  scope for this branch).
+- No secrets: the WiFi PSK and SecOC key are kept off this branch;
+  `install-g8-ut.sh` installs both through stdin-only phases.
+
+## New-device installation
+
+`install-g8-ut.sh` (this directory) is the idempotent one-shot installer for a
+freshly flashed device: copy the branch to the phone (e.g. `/userdata/g8-src`)
+and run
+
+    sudo bash /userdata/g8-src/flowpilot_os/install-g8-ut.sh [--with-wifi SSID] [--with-seoc]
+
+It deploys: comma user (+ dev password, ssh keys) → sudoers → units + masks +
+logind bind source → glue → venv hooks → ownership → enablement (chooser;
+g8-sunny stays disabled). A temporary `mount -o remount,rw /` window is opened
+only for the read-only-rootfs pieces (`/etc/passwd`, `/etc/sudoers.d`) and
+closed again. Heavy prerequisites are gated, not deployed (see *Prerequisites*).
 
 ## Deployment map
 
@@ -29,20 +60,32 @@ Paths are device-absolute; files marked (root) deploy via sudo.
 
 ### `runtime/` → `/userdata/g8-work/runtime/`
 
-- `launch-g8-ut.sh` — main launcher: environment (SCALE/BIG_UI/G8_AGNOS),
-  DRM/panel bootstrap, process chain, unified DMS switch
+- `launch-g8-ut.sh` — main launcher (runs as comma under g8-sunny): env
+  (SCALE/BIG_UI/G8_AGNOS), process chain, unified DMS switch, sim-topology
+  guards; sudo-starts the DRM broker and waits for its socket
 - `g8-manager.py` — process manager; the `g8-sunny.service` entrypoint
-- `magic.py` — DRM fd broker: takes DRM master, bootstraps the DSI-1
-  1440x3120 panel; the raylib comma backend renders via `/tmp/drmfd.sock`
+- `magic.py` — DRM fd broker (**root**, via `g8-drm-broker.service`): takes DRM
+  master, bootstraps the DSI-1 1440x3120 panel, brokers the fd over
+  `/tmp/drmfd.sock` (chmod 0666 — the comma-run UI connects), re-writes the
+  panel backlight until LG's driver latches it
+- `g8_drm_bootstrap.py` — panel/DRM bootstrap helper (modeset +
+  `G8_LP_RECOVER_V1` backlight recovery)
+- `g8-chooser` + `g8-chooser-menu.py` — boot DM menu (raylib comma backend,
+  the proven sunny display stack): Ubuntu Touch / sunnypilot / Shutdown /
+  Reboot; timeout → previous `last-session`; crash → fallback
+- `g8-return-to-dm.sh` — root oneshot (path-activated): sunny's Power-Off
+  button writes `return-to-dm.flag` → waits for g8-sunny to stop → re-shows
+  the chooser (§57.3)
 - `modeld_bootstrap.py` — in-process `COMMA_HARDWARE` rebind for modeld_v2
   (QCOM device selection; redundant since `lg_g8_port` C8, kept for the
   transition)
 - `g8_dms_stub.py`, `g8_dmonitoringmodeld.py` — DMS-off stand-ins
   (`G8_DMS_ENABLE=0`, COMMA_PORT.md §50)
-- `g8_drm_bootstrap.py` — panel/DRM bootstrap helper
 - `g8_sim_drive.py` — fake-car harness for simulated drives (CAN + ignition +
   sensors at bridge rates; no camera frames)
-- `cc-clang` — clang wrapper for building the G8 helper libs
+- `cc-clang` — clang wrapper for tinygrad's CPU compiler shim (`dcache_flush`);
+  routes to the noble chroot's clang 18 through the narrow NOPASSWD sudo rule
+  (modeld runs as comma since the de-root, §59)
 - `shimbin/python3` — PATH-first python3 shim; routes only the modeld_v2
   entrypoint through the bootstrap
 - `lib/*.so` — helper libraries loaded by the launcher (sources in `src/`)
@@ -53,17 +96,27 @@ Paths are device-absolute; files marked (root) deploy via sudo.
 `msm_ion.h`. Build with `runtime/cc-clang`; the prebuilt arm64 artifacts in
 `runtime/lib/` are what deploy.
 
-### `systemd/` → `/etc/systemd/system/` (root)
+### `systemd/` → `/etc/systemd/system/` (root; userdata bind)
 
-- `g8-sunny.service` — the stack (`HOME=/root`; `G8_DMS_ENABLE=0`; ordered
-  after camera-stack-fix / g8-clock-restore / g8-usb-host)
+- `g8-sunny.service` — the stack: **`User=comma`, `HOME=/home/comma`**,
+  `G8_DMS_ENABLE=0`, ordered after camera-stack-fix / g8-clock-restore /
+  g8-usb-host. **Disabled** — g8-chooser starts it (the Ubuntu handoff starts
+  lightdm instead).
+- `g8-drm-broker.service` — root DRM broker (magic.py). `ExecStartPre` does
+  all root-only prep: `chmod 0444 /proc/cmdline` (kernel ships 0400), stop the
+  Android HWC2 composer, schedutil governor, backlight power-on + sysfs
+  group-comma, `/dev/v4l/by-path` camera symlinks. On-demand only — the
+  chooser/launcher sudo-start it; never under the UT UI (mir owns the panel).
+- `g8-chooser.service` — the boot DM menu (enabled, multi-user).
+- `g8-return-to-dm.path` + `g8-return-to-dm.service` — path-activated root
+  oneshot: Power-Off → return to the menu (§57.3).
 - `g8-usb-host.service` — USB host mode keeper (the car panda enumerates with
-  the phone as host; conflicts with UT `usb-moded`)
+  the phone as host; conflicts with UT `usb-moded`).
 - `g8-audio-up.service` — speaker bring-up + volume keeper (TFA9872 /
-  SEC_MI2S / MultiMedia1)
-- `g8-battlog.service` — battery flight recorder (`battery.csv`)
+  SEC_MI2S / MultiMedia1).
+- `g8-battlog.service` — battery flight recorder (`battery.csv`).
 - `g8-clock-restore.service`, `g8-clock-save.service`, `g8-clock-save.timer` —
-  poor-man's RTC (scripts in `persistent/`)
+  poor-man's RTC (scripts in `persistent/`).
 - `g8-logind-bind.service` + `g8-logind.conf` — stray power-key guard: the
   unit bind-mounts `g8-logind.conf` (deployed to
   `/userdata/system-data/logind.conf`) over the read-only
@@ -71,12 +124,31 @@ Paths are device-absolute; files marked (root) deploy via sudo.
   short-press poweroff otherwise kills this headless car PC on any button
   press (diagnosed 2026-12-18, COMMA_PORT.md §54). Emergency stop remains
   the ~10 s hardware PMIC hold.
+- `wlan-on.service` (ships in `wifi/`) — modified stock UT unit.
+
+Masks (unit-level `→ /dev/null` — the boot seeder never touches masks, §57.5):
+`lightdm.service` (chooser lifts it for the Ubuntu handoff, re-creates it 2 s
+later), `display-manager.service`, `usb-moded.service` (§28),
+`bluebinder.service` + `lomiri-location-service.service` (§55 hygiene).
 
 Enable:
 
-    systemctl enable g8-sunny.service g8-usb-host.service g8-audio-up.service \
-      g8-battlog.service g8-clock-restore.service g8-clock-save.timer \
-      g8-logind-bind.service
+    systemctl enable g8-chooser.service g8-return-to-dm.path \
+      g8-usb-host.service g8-audio-up.service g8-battlog.service \
+      g8-clock-restore.service g8-clock-save.timer g8-logind-bind.service \
+      wlan-on.service
+    # g8-sunny stays DISABLED (chooser-driven); g8-drm-broker,
+    # g8-return-to-dm.service and g8-clock-save.service are static/triggered.
+
+### sudoers (root; read-only rootfs — deploy inside the rw window)
+
+- `g8-ut-sudoers` → `/etc/sudoers.d/g8-ut` — legacy phablet rules
+  (pre-de-root; kept at parity with the device).
+- `g8-sunny-stack-sudoers` → `/etc/sudoers.d/g8-sunny-stack` — narrow
+  NOPASSWD for comma's privileged orchestration only (§58/§59):
+  `systemctl stop lightdm.service`, `systemctl stop
+  vendor-hal-services.service`, `systemctl start g8-drm-broker.service`; the
+  chrooted clang-18 invocation + its guarded `/proc` mount (cc-clang).
 
 ### `wifi/`
 
@@ -95,21 +167,33 @@ Enable:
 
 - `g8gpsd.py` + `g8gpsd-run.sh` — QMI location daemon (the tree's qcomgpsd
   speaks the Quectel AT dialect and cannot drive this modem)
-- `g8-qmi-loc` (+ `.c` source) — minimal QMI LOC daemon for the SM8150
-  modem over QRTR; `g8lib/` bundles its prebuilt arm64 deps (libqmi-glib,
+- `g8-qmi-loc` (+ `.c` source) — minimal QMI LOC daemon for the SM8150 modem
+  over QRTR; `g8lib/` bundles its prebuilt arm64 deps (libqmi-glib,
   libmbim-glib, libqrtr-glib)
 
 ### `usb/` · `audio/` · `audio-dummy/` · `audio-libs/`
 
 - `g8-usb-host.sh` → `/userdata/g8-work/usb/` (run by `g8-usb-host.service`)
 - `g8-audio-up.sh` → `/userdata/g8-work/audio/` (run by `g8-audio-up.service`)
-- `sounddevice.py` → venv site-packages stand-in: drop-in fake of the
-  `sounddevice` (PortAudio) module covering micd/soundd's API surface
+- `sounddevice.py` — drop-in fake of the `sounddevice` (PortAudio) module
+  covering micd/soundd's API surface (opt-in: `G8_AUDIO_DUMMY=1`; the real
+  backend is the default since §29)
 - `libportaudio.so.2.0.0` — prebuilt arm64 artifact for the audio path
+  (soname links `.so.2`/`.so` created at deploy)
 
 ### `battlog/` → `/userdata/g8-work/battlog/`
 
 - `g8-battlog.py` — 1 Hz `battery.csv` flight recorder (`g8-battlog.service`)
+
+### `pandad-port/` → `/userdata/g8-work/pandad-port/`
+
+USB-capable pandad (§33/§37): the tree's pandad binary is **SPI-only**
+(upstream removed USB support), but the car panda enumerates over USB. AGNOS's
+USB support merged onto the tree's sources, built out-of-tree (noble chroot +
+clang++ 18): `selfdrive/pandad/` patched sources (`panda_comms.h/.cc` gain
+`PandaCommsHandle`/`PandaUsbHandle`, VID `0x3801` / PID `0xddcc`),
+`build-pandad.sh`, and the prebuilt `out/pandad` (arm64). The shim prefers
+`G8_PANDAD_BIN` = this binary, falling back to the tree `./pandad`.
 
 ### `persistent/` → `/data/g8-persistent/` (root)
 
@@ -117,11 +201,6 @@ Enable:
   scripts
 - `g8-rtc-deploy.sh` — deploys the clock glue + units (usage:
   `sudo sh g8-rtc-deploy.sh <host_epoch>`)
-
-### `g8-ut-sudoers` → `/etc/sudoers.d/g8-ut` (root)
-
-NOPASSWD for the lightdm / vendor-hal start-stop and chroot operations the
-stack performs.
 
 ### `venv-glue/` → `/userdata/g8-work/venv/lib/python3.12/site-packages/`
 
@@ -134,19 +213,38 @@ stack performs.
   since `lg_g8_port` C9 brought the overlay modules in-tree (retire in the
   cleanup phase)
 
-Not in this branch: the pandad shim. It still exists on the device, but it is
-a patched copy of a sunnypilot tree file whose sole delta (retry-loop sleep)
-now lives in-tree as `lg_g8_port` C7; the device copy self-disables via its
-md5 guard.
+Not in this branch:
+
+- the **pandad shim** — still on the device; a patched copy of a tree file
+  whose sole delta (retry-loop sleep) now lives in-tree as `lg_g8_port` C7;
+  the device copy self-disables via its md5 guard.
+- **`graphics-libs/`** (70 MB glibc Adreno userspace) and **`bin/`** (81 MB uv
+  toolchain) — too heavy to bundle; recover per *Prerequisites*.
+
+## Prerequisites (gated by the installer, not deployed by it)
+
+1. Base UT image flashed from this repo's `main` (EDL/fastboot — see
+   `INSTALL.md`); userdata expanded to ext4.
+2. Noble chroot at `/userdata/chroot` (clang 18) + python3.12 venv at
+   `/userdata/g8-work/venv` (uv-managed) + pinned tool wheels.
+3. sunnypilot tree `/userdata/openpilot` @ `lg_g8_port`, built (see
+   COMMA_PORT.md §3 for the `SKIP_TINYGRAD_COMPILE` policy).
+4. `graphics-libs/` at `/userdata/g8-work/graphics-libs` — `scp -a` from a
+   working G8 (both phones are noble/glibc 2.39 + glib 2.80, same rationale
+   as the `g8lib/` recipe).
+5. Driving-model pkl (compiled artifact, not downloadable) at
+   `/home/comma/.comma/media/0/models/` + `models/register_bundle.py`.
+6. Secrets, stdin-only: WiFi PSK (`--with-wifi SSID`) and SecOCKey
+   (`--with-seoc`; §21 discipline — never on disk, never in argv).
 
 ## Attribution
 
 - Ported from the sunnypilot-G8 AGNOS fork (MIT; the fork lineage descends
   from sunnypilot/sunnypilot): `imu/g8_ssc.py`, `persistent/*` (clock glue),
   `usb/g8-usb-host.sh`, `audio/g8-audio-up.sh`, `battlog/g8-battlog.py`,
-  `gps/g8gpsd.py`. Per-file headers credit the specific fork commits where
-  known. These MIT-derived files are included under their MIT origin; this
-  repo is Apache-2.0.
+  `gps/g8gpsd.py`, `pandad-port/` (USB comms merge). Per-file headers credit
+  the specific fork commits where known. These MIT-derived files are included
+  under their MIT origin; this repo is Apache-2.0.
 - `runtime/lib/*.so` are built from `src/` (original to this port).
 - `gps/g8lib/` and `audio-libs/` bundle prebuilt arm64 shared libraries from
   their upstream projects (libqmi / libmbim / libqrtr-glib, PortAudio);
@@ -162,3 +260,6 @@ md5 guard.
   git push -f --no-verify g8tracking lg_g8_port`). `--no-verify` because the
   lfs pre-push hook targets HuggingFace, which this device has no write
   access to — GitHub forks carry only LFS pointer files.
+- After any device-side change: re-capture (tar the live state) and diff
+  against this branch to keep them in sync — the 2026-12-21 re-sync found the
+  branch a full day stale relative to the de-root work.
