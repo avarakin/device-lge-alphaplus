@@ -1,0 +1,12 @@
+[Unit]
+Description=Bind MIR_ANDROID_FORCE_HWC2 env into lsc-wrapper.d over read-only rootfs
+After=local-fs.target
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mountpoint -q /etc/default/lsc-wrapper.d || mount --bind /userdata/system-data/lsc-wrapper-fix /etc/default/lsc-wrapper.d'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

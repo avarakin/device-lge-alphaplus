@@ -1,0 +1,12 @@
+[Unit]
+Description=Bind writable userdata copy of /etc/systemd/user over read-only rootfs (lomiri-full-greeter timeout drop-in)
+After=local-fs.target
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mountpoint -q /etc/systemd/user || mount --bind /userdata/system-data/etc-systemd-user /etc/systemd/user'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

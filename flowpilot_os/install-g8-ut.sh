@@ -34,7 +34,7 @@ SP=$VENV/lib/python3.12/site-packages
 TREE=/userdata/openpilot
 COMMA_UID=1002
 COMMA_GROUPS="sudo adm dialout plugdev audio video netdev systemd-journal android_input input render"
-MASKS="lightdm.service display-manager.service usb-moded.service bluebinder.service lomiri-location-service.service"
+MASKS="lightdm.service display-manager.service usb-moded.service bluebinder.service lomiri-location-service.service lxc-android-config-disable-ssh-socket.service"
 
 log()  { printf '[install] %s\n' "$*"; }
 warn() { printf '[install] WARNING: %s\n' "$*" >&2; }
@@ -127,12 +127,39 @@ close_window
 
 # ---- 3. systemd units + masks + logind bind source (userdata bind) ---------
 install -D -m 644 "$GLUE/systemd/g8-logind.conf" "$UDATA_SYS/logind.conf"
-for f in "$GLUE"/systemd/g8-*.service "$GLUE"/systemd/g8-*.timer "$GLUE"/systemd/g8-*.path "$GLUE"/wifi/wlan-on.service; do
+for f in "$GLUE"/systemd/g8-*.service "$GLUE"/systemd/g8-*.timer "$GLUE"/systemd/g8-*.path \
+         "$GLUE"/systemd/deviceinfo-names-fix.service "$GLUE"/systemd/etc-systemd-user-bind.service \
+         "$GLUE"/systemd/lsc-wrapper-hwc2-fix.service "$GLUE"/systemd/lxc-android-config-bind.service \
+         "$GLUE"/systemd/camera-stack-fix.service "$GLUE"/systemd/vendor-hal-services.service \
+         "$GLUE"/wifi/wlan-on.service; do
   if [ -e "$f" ]; then install -m 644 "$f" "$ETCS/$(basename "$f")"; fi
 done
+if [ -e "$GLUE/systemd/lightdm.service.d/core-dump.conf" ]; then
+  install -D -m 644 "$GLUE/systemd/lightdm.service.d/core-dump.conf" "$ETCS/lightdm.service.d/core-dump.conf"
+fi
 for m in $MASKS; do ln -sfn /dev/null "$ETCS/$m"; done
 systemctl daemon-reload
 log "units + masks installed (masks: $MASKS)"
+
+# ---- 3b. /userdata/system-data payloads (bind-mount sources; root) ---------
+for d in deviceinfo-fix etc-systemd-user lsc-wrapper-fix camera-stack vendor-hal-fix; do
+  if [ -d "$GLUE/system-data/$d" ]; then cp -a "$GLUE/system-data/$d" "$UDATA_SYS/"; fi
+done
+if [ -f "$GLUE/system-data/lxc-android-config" ]; then
+  install -m 644 -o root -g root "$GLUE/system-data/lxc-android-config" "$UDATA_SYS/lxc-android-config"
+fi
+# Camera ICU overlay libs: deploy the sources, then seed ovl/upper ONCE —
+# camera-stack-start.sh mounts the overlayfs but never copies into upper.
+if [ -d "$GLUE/system-data/container-libs" ]; then
+  mkdir -p "$UDATA_SYS/container-libs/ovl/upper" "$UDATA_SYS/container-libs/ovl/work"
+  cp -a "$GLUE"/system-data/container-libs/*.so "$UDATA_SYS/container-libs/"
+  if [ -z "$(ls -A "$UDATA_SYS/container-libs/ovl/upper" 2>/dev/null)" ]; then
+    cp -a "$UDATA_SYS"/container-libs/*.so "$UDATA_SYS/container-libs/ovl/upper/"
+    log "seeded container-libs ovl/upper (ICU libs)"
+  fi
+fi
+chmod 755 "$UDATA_SYS/camera-stack/camera-stack-start.sh" "$UDATA_SYS/vendor-hal-fix/start-vendor-hal.sh" 2>/dev/null || true
+log "system-data payloads deployed (bind sources + camera ICU libs)"
 
 # ---- 4. glue -> /userdata/g8-work -------------------------------------------
 mkdir -p "$WORK"
@@ -180,7 +207,10 @@ chown comma:comma "$WORK/last-session" 2>/dev/null || true
 # ---- 8. enablement ----------------------------------------------------------
 systemctl enable g8-chooser.service g8-return-to-dm.path g8-usb-host.service \
   g8-audio-up.service g8-battlog.service g8-clock-restore.service \
-  g8-clock-save.timer g8-logind-bind.service wlan-on.service >/dev/null
+  g8-clock-save.timer g8-logind-bind.service wlan-on.service \
+  deviceinfo-names-fix.service etc-systemd-user-bind.service \
+  lsc-wrapper-hwc2-fix.service lxc-android-config-bind.service \
+  camera-stack-fix.service vendor-hal-services.service >/dev/null
 systemctl disable g8-sunny.service >/dev/null 2>&1 || true   # chooser-driven
 log "enabled: chooser + support units; g8-sunny DISABLED (chooser starts it)"
 
@@ -244,7 +274,9 @@ fi
 log "=== state summary ==="
 for u in g8-chooser.service g8-return-to-dm.path g8-usb-host.service g8-audio-up.service \
          g8-battlog.service g8-clock-restore.service g8-clock-save.timer \
-         g8-logind-bind.service wlan-on.service; do
+         g8-logind-bind.service wlan-on.service deviceinfo-names-fix.service \
+         etc-systemd-user-bind.service lsc-wrapper-hwc2-fix.service \
+         lxc-android-config-bind.service camera-stack-fix.service vendor-hal-services.service; do
   printf '  enabled?  %-34s %s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null || echo '?')"
 done
 printf '  enabled?  %-34s %s (expect disabled)\n' g8-sunny.service "$(systemctl is-enabled g8-sunny.service 2>/dev/null || echo '?')"

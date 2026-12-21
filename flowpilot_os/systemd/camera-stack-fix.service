@@ -1,0 +1,12 @@
+[Unit]
+Description=Camera stack bring-up (ICU overlay + subsystem holders + qrtr-ns + camera sequence) - LM-G820TM
+After=lxc-android-config.service
+Wants=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/userdata/system-data/camera-stack/camera-stack-start.sh
+
+[Install]
+WantedBy=multi-user.target

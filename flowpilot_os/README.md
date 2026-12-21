@@ -49,7 +49,8 @@ and run
     sudo bash /userdata/g8-src/flowpilot_os/install-g8-ut.sh [--with-wifi SSID] [--with-seoc]
 
 It deploys: comma user (+ dev password, ssh keys) → sudoers → units + masks +
-logind bind source → glue → venv hooks → ownership → enablement (chooser;
+logind bind source → system-data bind payloads (incl. one-time camera ICU
+overlay seeding) → glue → venv hooks → ownership → enablement (chooser;
 g8-sunny stays disabled). A temporary `mount -o remount,rw /` window is opened
 only for the read-only-rootfs pieces (`/etc/passwd`, `/etc/sudoers.d`) and
 closed again. Heavy prerequisites are gated, not deployed (see *Prerequisites*).
@@ -126,17 +127,43 @@ Paths are device-absolute; files marked (root) deploy via sudo.
   the ~10 s hardware PMIC hold.
 - `wlan-on.service` (ships in `wifi/`) — modified stock UT unit.
 
+Post-image bind units (userdata-only — in no image, no `overlay/`; all enabled
+via `multi-user.target.wants` on the device; payloads live in `system-data/`
+below):
+
+- `deviceinfo-names-fix.service` — bind-mounts `deviceinfo-fix/alphaplus.yaml`
+  over the read-only rootfs copy (TM-variant deviceinfo names)
+- `etc-systemd-user-bind.service` — bind-mounts `etc-systemd-user/` (greeter
+  no-lockscreen + timeout, telephony-handler preload drop-ins) over
+  `/etc/systemd/user`
+- `lsc-wrapper-hwc2-fix.service` — bind-mounts `lsc-wrapper-fix/`
+  (`50-default.conf` + `60-force-hwc2.conf`, MIR_ANDROID_FORCE_HWC2) over
+  `/etc/default/lsc-wrapper.d`
+- `lxc-android-config-bind.service` — bind-mounts `lxc-android-config` over
+  `/var/lib/lxc/android/config` (adds ICU lib mount entries)
+- `camera-stack-fix.service` + `vendor-hal-services.service` — **device
+  versions** of the image units: ExecStart points into
+  `/userdata/system-data/{camera-stack,vendor-hal-fix}/`. The `overlay/` image
+  versions point at `/usr/lib/…`, which does not exist on the flashed device —
+  the userdata copies win, so the device versions are authoritative here.
+- `lightdm.service.d/core-dump.conf` — `LimitCORE=infinity` drop-in (lightdm
+  crash debugging)
+
 Masks (unit-level `→ /dev/null` — the boot seeder never touches masks, §57.5):
 `lightdm.service` (chooser lifts it for the Ubuntu handoff, re-creates it 2 s
 later), `display-manager.service`, `usb-moded.service` (§28),
-`bluebinder.service` + `lomiri-location-service.service` (§55 hygiene).
+`bluebinder.service` + `lomiri-location-service.service` (§55 hygiene),
+`lxc-android-config-disable-ssh-socket.service` (image-era mask; reproduced
+explicitly for parity — provenance unverified, state matched).
 
 Enable:
 
     systemctl enable g8-chooser.service g8-return-to-dm.path \
       g8-usb-host.service g8-audio-up.service g8-battlog.service \
       g8-clock-restore.service g8-clock-save.timer g8-logind-bind.service \
-      wlan-on.service
+      wlan-on.service deviceinfo-names-fix.service etc-systemd-user-bind.service \
+      lsc-wrapper-hwc2-fix.service lxc-android-config-bind.service \
+      camera-stack-fix.service vendor-hal-services.service
     # g8-sunny stays DISABLED (chooser-driven); g8-drm-broker,
     # g8-return-to-dm.service and g8-clock-save.service are static/triggered.
 
@@ -149,6 +176,29 @@ Enable:
   `systemctl stop lightdm.service`, `systemctl stop
   vendor-hal-services.service`, `systemctl start g8-drm-broker.service`; the
   chrooted clang-18 invocation + its guarded `/proc` mount (cc-clang).
+
+### `system-data/` → `/userdata/system-data/` (root; bind-mount sources)
+
+The image's ~19 `/etc/*` userdata binds are how `/etc` customization persists
+while `/` (system_a) rests read-only. This directory carries the **post-image
+additions** to that layer — the payload directories bound by the units above:
+
+- `deviceinfo-fix/alphaplus.yaml` — TM-variant deviceinfo names
+- `etc-systemd-user/` — lomiri-full-greeter `no-lockscreen.conf` +
+  `timeout.conf`, lomiri-telephony-service-handler `preload.conf`
+- `lsc-wrapper-fix/` — `50-default.conf` + `60-force-hwc2.conf`
+- `lxc-android-config` — android container config (ICU lib mount entries)
+- `camera-stack/` — `camera-stack-start.sh` (SSR containment → ICU overlay →
+  subsystem holders → qrtr-ns → camera sequence), `subsys-holder.py`,
+  `subsys-holder-modem.py` (modem SSR holder — **not** in the image overlay)
+- `vendor-hal-fix/start-vendor-hal.sh` — hwcomposer + display allocator start
+- `container-libs/` — `libandroidicu.so` + `libicui18n.so` + `libicuuc.so`
+  (~4.7 MB, extracted from the Android vendor image): the ICU libs
+  `camera_service` needs. The installer seeds `container-libs/ovl/upper/`
+  **once** — `camera-stack-start.sh` mounts the overlayfs but never copies
+  into upper (the device's upper dir was seeded manually during bring-up).
+
+`logind.conf` (the `g8-logind-bind` source) deploys separately from `systemd/`.
 
 ### `wifi/`
 

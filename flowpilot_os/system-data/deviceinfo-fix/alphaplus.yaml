@@ -1,0 +1,20 @@
+alphaplus:
+  Names:
+    - alphaplus
+    - alphaplus_lao_com
+    - LM-G820UM
+    - alphalm
+    - alphalm_lao_com
+    - LM-G820
+    - LM-G820TM
+  PrettyName: LG G8 ThinQ
+  DeviceType: phone
+  GridUnit: 22
+  SupportedOrientations:
+    - Portrait
+    - Landscape
+    - InvertedLandscape
+  PrimaryOrientation: Portrait
+  MirAndroidPlatformServerBacklight: /sys/class/backlight/panel0-backlight/brightness
+  BacklightSysfsPath: /sys/class/backlight/panel0-backlight
+  OfonoPlugin: binder

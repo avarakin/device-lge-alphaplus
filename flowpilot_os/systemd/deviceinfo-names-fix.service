@@ -1,0 +1,12 @@
+[Unit]
+Description=Bind deviceinfo YAML with alphalm/TM-variant names over read-only rootfs copy
+After=local-fs.target
+Before=lightdm.service update-machine-info-from-deviceinfo.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mountpoint -q /etc/deviceinfo/devices/alphaplus.yaml || mount --bind /userdata/system-data/deviceinfo-fix/alphaplus.yaml /etc/deviceinfo/devices/alphaplus.yaml'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

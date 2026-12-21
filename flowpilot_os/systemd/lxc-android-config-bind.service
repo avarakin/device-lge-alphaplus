@@ -1,0 +1,12 @@
+[Unit]
+Description=Bind userdata copy of the android container config (adds ICU lib mount entries)
+After=local-fs.target
+Before=lxc-android-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mountpoint -q /var/lib/lxc/android/config 2>/dev/null || mount --bind /userdata/system-data/lxc-android-config /var/lib/lxc/android/config'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
