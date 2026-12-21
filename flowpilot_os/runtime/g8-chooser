@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# g8-chooser — DM boot menu for the LG G8 / Ubuntu Touch port (COMMA_PORT.md §57).
+#
+# GRUB-like session chooser: after the common services are up, show a panel
+# menu — Ubuntu Touch | sunnypilot | Shutdown | Reboot — with a 5 s timeout
+# that runs the previous selection (persisted in $WORK/last-session; first
+# boot defaults to sunny). The chosen session is started on demand:
+#   ubuntu -> systemctl start lightdm  (autologin phablet -> Lomiri UI)
+#   sunny  -> systemctl start g8-sunny
+# Boot wiring: g8-sunny is disabled from autostart, lightdm is unmasked but
+# disabled (and display-manager.service masked) — this chooser is the boot
+# entry (WantedBy=multi-user.target). Do NOT run this while a session is
+# already active (it takes DRM master for the menu).
+#
+# Display stack is the proven sunny one: stop the Android HWC2 composer,
+# modeset DSI-1 via magic.py (DRM fd broker), draw with raylib's comma
+# backend; touch arrives as raylib mouse events.
+set -u
+
+WORK=/userdata/g8-work
+DIR=$WORK/runtime
+LAST_FILE=$WORK/last-session
+LOG=$WORK/chooser.log
+TIMEOUT_S=${G8_CHOOSER_TIMEOUT:-5}
+
+log() { echo "[g8-chooser $1] ${2:-}"; }
+
+# --- panel prep (same sequence as launch-g8-ut.sh, display only) ---
+# Keep lightdm masked at boot: the boot-time image->userdata seed restores
+# DELETED /etc/systemd/system files (incl. graphical.target.wants/lightdm),
+# but files we create survive — so a unit-level mask is the durable block
+# against the lightdm autostart race. (No daemon-reload here: never disturb
+# a running lightdm.)
+ln -sfn /dev/null /etc/systemd/system/lightdm.service
+# Safety net: if lightdm ever does autostart (mask missing), stop it before
+# taking DRM master for the menu (the sunny launcher does the same).
+systemctl stop lightdm.service 2>/dev/null || true
+# The Android HWC2 composer holds DRM master; stop it so magic.py can master card0.
+setprop ctl.stop vendor.hwcomposer-2-4 2>/dev/null || true
+for _ in $(seq 1 10); do
+  pgrep -f "graphics.composer@2.[4]" >/dev/null 2>&1 || break
+  sleep 1
+done
+
+mkdir -p /data/misc/display /data/local/tmp
+printf '0\n' > /data/misc/display/sdm_dbg_cfg.txt 2>/dev/null || true
+printf '0\n' > /data/misc/display/gbm_dbg_cfg.txt 2>/dev/null || true
+
+BL=/sys/class/backlight/panel0-backlight
+[ -w "$BL/bl_power" ] && echo 0 > "$BL/bl_power" 2>/dev/null || true
+
+# DRM fd broker: g8-drm-broker.service (ROOT unit) — modesets DSI-1
+# (1440x3120), brokers the fd over /tmp/drmfd.sock (chmod 0666), stops the
+# HWC2 composer and keeps the backlight applied. The chooser (root) manages
+# the unit's lifecycle; the sunny launcher (comma) only waits for the socket.
+log boot "starting DRM fd broker (g8-drm-broker)..."
+systemctl start g8-drm-broker.service
+for _ in $(seq 1 30); do
+  [ -S /tmp/drmfd.sock ] && break
+  sleep 1
+done
+[ -S /tmp/drmfd.sock ] || log boot "WARNING: broker socket not up after 30s"
+
+# --- menu ---
+LAST_CHOICE=$(cat "$LAST_FILE" 2>/dev/null | tr -d '[:space:]')
+[ -n "$LAST_CHOICE" ] || LAST_CHOICE=sunny
+
+export RAYLIB_BACKEND=comma
+export LD_LIBRARY_PATH="$WORK/graphics-libs:$WORK/models/qcomcl:$WORK/audio-libs"
+export LD_PRELOAD="$WORK/runtime/lib/libg8_touch_redirect.so:$WORK/runtime/lib/libg8_ion_share2map.so:$WORK/runtime/lib/libg8_pageflip_trace_v2.so:$WORK/runtime/lib/libg8_ion_compat.so"
+
+MENU_OUT=$("$WORK/venv/bin/python3" "$DIR/g8-chooser-menu.py" "$LAST_CHOICE" "$TIMEOUT_S" 2>>"$LOG")
+MENU_RC=$?
+CHOICE=$(printf '%s\n' "$MENU_OUT" | tail -n 1)
+
+if [ "$MENU_RC" -ne 0 ] || [ -z "$CHOICE" ]; then
+  log menu "menu failed (rc=$MENU_RC) — falling back to last choice: $LAST_CHOICE"
+  CHOICE=$LAST_CHOICE
+fi
+log menu "choice: $CHOICE"
+
+case "$CHOICE" in
+  ubuntu|sunny) echo "$CHOICE" > "$LAST_FILE" ;;
+esac
+
+# --- handoff: the broker is systemd-managed (g8-drm-broker); it stays up for
+# the sunny handoff (the stack needs it) and is stopped for Ubuntu Touch
+# (mir owns the panel there). ---
+case "$CHOICE" in
+  ubuntu)
+    log handoff "stopping DRM broker, starting Ubuntu Touch (lightdm)..."
+    systemctl stop g8-drm-broker.service
+    for _ in 1 2 3 4 5; do
+      [ -S /tmp/drmfd.sock ] || break
+      sleep 1
+    done
+    # mir's ubports:android2 EGL stack needs the vendor hwcomposer + display
+    # allocator HALs alive (dlopen eglSubDriverAndroid path). Sunny's launcher
+    # stops them; at boot they are already up (unit is Before=lightdm, so the
+    # start below is a no-op then). 2026-12-19.
+    log handoff "ensuring vendor HAL services (hwcomposer + display allocator)..."
+    systemctl start vendor-hal-services.service
+    # camera.ubports needs the container Android camera HAL (camera_service +
+    # vendor.camera-provider-2-4) via the halium bridge. Sunny's launcher stops
+    # them (setprop ctl.stop) so its native V4L2 path owns the camera; restart
+    # them for the Ubuntu session — same recipe camera-stack-fix step 6 uses.
+    # Non-fatal: if it fails the handoff still proceeds to lightdm. 2026-12-19.
+    log handoff "restarting container camera HAL for Ubuntu..."
+    lxc-attach -n android -- /system/bin/sh -c 'PATH=/system/bin:/vendor/bin; setprop media.settings.xml /vendor/etc/media_profiles_vendor.xml; stop minimedia; stop camera_service; stop vendor.camera-provider-2-4; sleep 1; start vendor.camera-provider-2-4; sleep 2; start camera_service; start minimedia' || log handoff "camera HAL restart FAILED (non-fatal)"
+    # Lift the boot mask for this start, then re-mask right after (the unit
+    # is loaded and running by then; no daemon-reload after the re-mask) so
+    # the next boot stays flash-free.
+    rm -f /etc/systemd/system/lightdm.service
+    systemctl daemon-reload
+    systemctl start lightdm.service
+    sleep 2
+    ln -s /dev/null /etc/systemd/system/lightdm.service
+    ;;
+  sunny)
+    log handoff "starting sunnypilot (g8-sunny)..."
+    systemctl start g8-sunny.service
+    ;;
+  shutdown)
+    log handoff "powering off..."
+    systemctl poweroff
+    ;;
+  reboot)
+    log handoff "rebooting..."
+    systemctl reboot
+    ;;
+  *)
+    log handoff "unknown choice '$CHOICE' — defaulting to sunny"
+    systemctl start g8-sunny.service
+    ;;
+esac
+exit 0

@@ -1,0 +1,16 @@
+[Unit]
+Description=G8 boot chooser — DM menu: Ubuntu Touch vs sunnypilot (COMMA_PORT.md §57)
+# Boot entry replacing g8-sunny autostart (g8-sunny is disabled; this chooser
+# starts the chosen session on demand via systemctl start). Appear after the
+# common services are up; camera-stack-fix pulls in lxc-android-config.
+After=g8-clock-restore.service g8-usb-host.service NetworkManager.service lxc-android-config.service camera-stack-fix.service
+
+[Service]
+Type=simple
+ExecStart=/userdata/g8-work/runtime/g8-chooser
+StandardOutput=append:/userdata/g8-work/chooser.log
+StandardError=append:/userdata/g8-work/chooser.log
+TimeoutStopSec=10s
+
+[Install]
+WantedBy=multi-user.target

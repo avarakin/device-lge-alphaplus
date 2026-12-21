@@ -1,0 +1,10 @@
+[Unit]
+Description=Return-to-DM: wait for g8-sunny to stop, show the boot menu (COMMA_PORT.md §58)
+# Triggered by g8-return-to-dm.path when the comma-run stack's Power Off
+# button (HardwareG8.shutdown()) writes /userdata/g8-work/return-to-dm.flag.
+# Never autostarts on its own.
+
+[Service]
+Type=oneshot
+ExecStart=/userdata/g8-work/runtime/g8-return-to-dm.sh
+TimeoutStartSec=120s
