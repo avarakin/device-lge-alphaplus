@@ -18,7 +18,9 @@ as user `comma` (uid 1002); root keeps only the DRM broker
 (Ubuntu Touch / sunnypilot / Shutdown / Reboot, 5 s timeout →
 `/userdata/g8-work/last-session`); `g8-sunny.service` is **disabled** — the
 chooser starts it. Branch re-synced from the live device 2026-12-21 (capture
-diff: 5 files changed, 8 added).
+diff: 5 files changed, 8 added); the same-day reproducibility audit added
+the post-image `/etc` bind layer, the camera bring-up payloads,
+`camerad-port`, the model tooling and the versioned reference docs (`docs/`).
 
 ## Dependencies
 
@@ -290,6 +292,17 @@ vendor QCOM OpenCL library, not committed (prerequisite).
   since `lg_g8_port` C9 brought the overlay modules in-tree (retire in the
   cleanup phase)
 
+### `docs/` — reference material (not deployed)
+
+The port's record-of-record, versioned with the branch:
+
+- `COMMA_PORT.md` — the full engineering log; the §-numbers cited throughout
+  this README (and the installer comments) resolve here
+- `PORT-NOTES-820tm.md` — Ubuntu Touch status notes
+- `HANDOFF-820tm-UT.md` — base UT flash/bring-up (EDL, images, vendor-hal fixes)
+- `chroot-dpkg-manifest.txt` + `chroot-apt-history.txt` + `venv-freeze.txt` —
+  ground-truth toolchain manifests behind the prerequisite recipes below
+
 Not in this branch:
 
 - the **pandad shim** — still on the device; a patched copy of a tree file
@@ -306,16 +319,43 @@ Not in this branch:
 
 1. Base UT image flashed from this repo's `main` (EDL/fastboot — see
    `INSTALL.md`); userdata expanded to ext4.
-2. Noble chroot at `/userdata/chroot` (clang 18) + python3.12 venv at
-   `/userdata/g8-work/venv` (uv-managed) + pinned tool wheels.
-3. sunnypilot tree `/userdata/openpilot` @ `lg_g8_port`, built (see
-   COMMA_PORT.md §3 for the `SKIP_TINYGRAD_COMPILE` policy).
-4. `graphics-libs/` at `/userdata/g8-work/graphics-libs` — `scp -a` from a
-   working G8 (both phones are noble/glibc 2.39 + glib 2.80, same rationale
-   as the `g8lib/` recipe).
-5. Driving-model pkl (compiled artifact, not downloadable) at
-   `/home/comma/.comma/media/0/models/` + `models/register_bundle.py`.
-6. Secrets, stdin-only: WiFi PSK (`--with-wifi SSID`) and SecOCKey
+2. **Noble chroot** at `/userdata/chroot` (1.7 GB — the build toolchain,
+   clang 18). Recipe, reconstructed from `docs/chroot-apt-history.txt`:
+   `debootstrap noble /userdata/chroot http://ports.ubuntu.com/ubuntu-ports`
+   (arm64), then repair the dpkg state with a bulk
+   `apt-get install --reinstall -y` over the base set (the reference device
+   did exactly this), then
+   `apt-get install -y clang git libc6-dev libstdc++-13-dev make
+   zlib1g-dev libusb-1.0-0-dev binutils` + `apt-get dist-upgrade`; `cc`/`c++`
+   resolve to clang via `/etc/alternatives`. The exact final 236-package set:
+   `docs/chroot-dpkg-manifest.txt`. Fallback: `scp -a` from a working device.
+3. **python3.12 venv** at `/userdata/g8-work/venv` (uv-managed). Recipe:
+   uv 0.13.15 (the binary lives at `g8-work/bin/uv`, 81 MB — not committed;
+   `pip install uv==0.13.15` or the astral.sh installer),
+   `uv venv --python cpython-3.12.13 /userdata/g8-work/venv` (uv fetches the
+   interpreter into `g8-work/uv-python/`), then install the tree's
+   dependencies (`pyproject.toml` / `uv.lock` in `/userdata/openpilot`) plus
+   the pinned tool wheels from `docs/COMMA_PORT.md` §3
+   (`comma-deps-bootstrap-icons`, `-imgui`, `-libusb`, `-ncurses`). The exact
+   50-package freeze of the working venv: `docs/venv-freeze.txt`.
+4. sunnypilot tree `/userdata/openpilot` @ `lg_g8_port`, built (see
+   `docs/COMMA_PORT.md` §3 for the `SKIP_TINYGRAD_COMPILE` policy and the
+   chroot scons command).
+5. `graphics-libs/` at `/userdata/g8-work/graphics-libs` (70 MB glibc Adreno
+   userspace) **and** `models/qcomcl/libllvm-qcom.so` (36 MB vendor QCOM
+   OpenCL lib — on the launcher's `LD_LIBRARY_PATH`, needed by tinygrad's
+   QCOMCL renderer/compiler for modeld_v2) — `scp -a` from a working G8
+   (both phones are noble/glibc 2.39 + glib 2.80, same rationale as the
+   `g8lib/` recipe).
+6. Model artifacts (compiled/vendor, ~256 MB total — not committed):
+   `models/pmv2_g8.pkl` (93 MB), `models/pmv2_popv2.pkl` (83 MB),
+   `models/driving_warp_2016x1136_g8.pkl` (9.4 MB),
+   `models/tinymesa-25.2.7.2-*.whl` (39 MB), and the registered bundle pkl
+   under `/userdata/g8-work/dotcomma/media/0/models/` (→ `~/.comma/media`).
+   They are compiler outputs, not downloadable: recover by `scp` from a
+   working device, then re-register with `models/register_bundle.py` (the
+   tooling **is** committed; the artifacts are not).
+7. Secrets, stdin-only: WiFi PSK (`--with-wifi SSID`) and SecOCKey
    (`--with-seoc`; §21 discipline — never on disk, never in argv).
 
 ## Attribution
