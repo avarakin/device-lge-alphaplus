@@ -162,8 +162,9 @@ Enable:
 
     systemctl enable g8-chooser.service g8-return-to-dm.path \
       g8-usb-host.service g8-audio-up.service g8-battlog.service \
-      g8-clock-restore.service g8-clock-save.timer g8-logind-bind.service \
-      wlan-on.service deviceinfo-names-fix.service etc-systemd-user-bind.service \
+      g8-clock-restore.service g8-clock-save.timer g8-wifi-watchdog.timer \
+      g8-logind-bind.service wlan-on.service deviceinfo-names-fix.service \
+      etc-systemd-user-bind.service \
       lsc-wrapper-hwc2-fix.service lxc-android-config-bind.service \
       camera-stack-fix.service vendor-hal-services.service
     # g8-sunny stays DISABLED (chooser-driven); g8-drm-broker,
@@ -206,7 +207,17 @@ additions** to that layer — the payload directories bound by the units above:
 
 - `g8-wifi-bringup.sh` → `/userdata/g8-work/wifi/` — Qualcomm WLAN stack
   bring-up inside the Android container (IPA fw → QRTR/cnss daemons →
-  FW_READY → `echo ON > /dev/wlan`); idempotent
+  FW_READY → `echo ON > /dev/wlan` → `iw power_save off`); idempotent
+- `g8-wifi-watchdog.sh` → `/userdata/g8-work/wifi/` — keep-alive +
+  idle-drop recovery, every 2 min via `g8-wifi-watchdog.timer`: pings the
+  default gateway; recovery (bringup + NM autoconnect) is **debounced** —
+  3 consecutive failed checks (~4–6 min) — so NM's roaming/reconnect
+  transitions don't trigger redundant `nmcli up`s; everything logs to
+  `wifi/logs/watchdog.log`. Added 2026-12-21 after the "silent wifi wedge
+  after hours of inactivity" diagnosis (27 h journal session, zero wpa
+  disconnect events before the manual power-off — a driver/FW wedge NM
+  cannot reconnect from; power-save off is enforced here + in the connection
+  keyfile: `nmcli connection modify <ssid> 802-11-wireless.powersave 2`)
 - `wlan-on.service` → `/etc/systemd/system/` (root) — modified stock UT unit
   (ExecStart → bring-up script, `Wants=lxc-android-config`, 150 s timeout)
 

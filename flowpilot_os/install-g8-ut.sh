@@ -173,7 +173,8 @@ install -m 755 "$GLUE/persistent/g8-rtc-deploy.sh" "$WORK/g8-rtc-deploy.sh"
 chmod +x "$WORK"/runtime/launch-g8-ut.sh "$WORK"/runtime/cc-clang \
          "$WORK"/runtime/g8-chooser "$WORK"/runtime/g8-return-to-dm.sh \
          "$WORK"/runtime/shimbin/python3 \
-         "$WORK"/wifi/g8-wifi-bringup.sh "$WORK"/usb/g8-usb-host.sh \
+         "$WORK"/wifi/g8-wifi-bringup.sh "$WORK"/wifi/g8-wifi-watchdog.sh \
+         "$WORK"/usb/g8-usb-host.sh \
          "$WORK"/audio/g8-audio-up.sh "$WORK"/imu/g8-ssc-sensord-run.sh \
          "$WORK"/gps/g8gpsd-run.sh "$WORK"/pandad-port/build-pandad.sh \
          "$WORK"/pandad-port/out/pandad \
@@ -219,7 +220,7 @@ chown comma:comma "$WORK/last-session" 2>/dev/null || true
 # ---- 8. enablement ----------------------------------------------------------
 systemctl enable g8-chooser.service g8-return-to-dm.path g8-usb-host.service \
   g8-audio-up.service g8-battlog.service g8-clock-restore.service \
-  g8-clock-save.timer g8-logind-bind.service wlan-on.service \
+  g8-clock-save.timer g8-wifi-watchdog.timer g8-logind-bind.service wlan-on.service \
   deviceinfo-names-fix.service etc-systemd-user-bind.service \
   lsc-wrapper-hwc2-fix.service lxc-android-config-bind.service \
   camera-stack-fix.service vendor-hal-services.service >/dev/null
@@ -286,7 +287,8 @@ fi
 log "=== state summary ==="
 for u in g8-chooser.service g8-return-to-dm.path g8-usb-host.service g8-audio-up.service \
          g8-battlog.service g8-clock-restore.service g8-clock-save.timer \
-         g8-logind-bind.service wlan-on.service deviceinfo-names-fix.service \
+         g8-wifi-watchdog.timer g8-logind-bind.service wlan-on.service \
+         deviceinfo-names-fix.service \
          etc-systemd-user-bind.service lsc-wrapper-hwc2-fix.service \
          lxc-android-config-bind.service camera-stack-fix.service vendor-hal-services.service; do
   printf '  enabled?  %-34s %s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null || echo '?')"

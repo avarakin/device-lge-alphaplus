@@ -1,0 +1,8 @@
+[Unit]
+Description=G8 WiFi keep-alive + idle-drop recovery watchdog
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/userdata/g8-work/wifi/g8-wifi-watchdog.sh
+Nice=10

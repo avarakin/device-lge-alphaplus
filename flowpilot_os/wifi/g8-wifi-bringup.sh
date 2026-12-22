@@ -165,6 +165,18 @@ else
     echo "WARNING: wlan0 not present after 20s"
 fi
 
+# 6b. Kill Wi-Fi power save — the idle-wedge pattern ("wifi dies after hours
+# of inactivity, reboot required") traces to PS on this Qualcomm stack. NM's
+# global default is 3 (=on) and the connection keyfile sets 2; this covers the
+# pre-NM window + any interface re-creation. Idempotent.
+if command -v iw >/dev/null 2>&1; then
+    if iw dev wlan0 set power_save off 2>/dev/null; then
+        echo "ps: power_save off"
+    else
+        echo "ps: WARNING could not disable power_save"
+    fi
+fi
+
 # Give NetworkManager time to autoconnect; nudge it if still disconnected.
 i=0
 while [ "$i" -lt 20 ]; do
