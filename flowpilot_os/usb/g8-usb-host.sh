@@ -71,12 +71,39 @@ make_nodes() {
 # whenever it resurrects, and a bound gadget + host role node is a contradictory
 # state (observed 2026-12-16: usb-moded's restart won the Conflicts= race and
 # stopped this unit). The unit masks usb-moded; this loop is the backstop.
+#
+# ENUMERATION WATCHDOG (2026-12-23): the forced-host stack does NOT perform
+# runtime connect-detection — a hot-plugged device only enumerates when the
+# role transition re-runs host init (bench-verified: peripheral->host made
+# the harness hub + panda appear instantly; this is also why "reboot while
+# plugged in" was the only workaround). So: when external power is present
+# (car-harness PD passthrough keeps online=1) but NO bus device is
+# enumerated, re-trigger the peripheral->host transition (max once per
+# COOLDOWN s; grace period after start so boot-time enumeration is not
+# disturbed). Never toggles while a device is enumerated — a working panda
+# is never disrupted. Desk false-positive (charger, nothing connected)
+# toggles harmlessly.
+# NOTE: do NOT "simplify" this to a dwc3 driver unbind/rebind — that was
+# observed to panic the kernel and reboot the phone (2026-12-23). Role-node
+# toggle only.
+ONLINE=/sys/class/power_supply/usb/online
+COOLDOWN=60
+last_toggle=$(date +%s)
 while :; do
   if [ -e "$G1/UDC" ] && [ -s "$G1/UDC" ]; then
     printf '' > "$G1/UDC" 2>/dev/null || true
   fi
   if [ "$(cat "$MODE" 2>/dev/null)" != "host" ]; then
     printf 'host' > "$MODE" 2>/dev/null || true
+  fi
+  if [ "$COOLDOWN" -le "$(( $(date +%s) - last_toggle ))" ] \
+     && ! ls /sys/bus/usb/devices/ 2>/dev/null | grep -qE '^[0-9]+-[1-9]' \
+     && [ -e "$ONLINE" ] && [ "$(cat "$ONLINE" 2>/dev/null)" = "1" ]; then
+    echo "g8-usb-host: powered but no bus device enumerated — re-triggering host role (watchdog)" >&2
+    printf 'peripheral' > "$MODE" 2>/dev/null || true
+    sleep 1
+    printf 'host' > "$MODE" 2>/dev/null || true
+    last_toggle=$(date +%s)
   fi
   make_nodes
   sleep 1
