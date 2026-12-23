@@ -77,17 +77,22 @@ make_nodes() {
 # role transition re-runs host init (bench-verified: peripheral->host made
 # the harness hub + panda appear instantly; this is also why "reboot while
 # plugged in" was the only workaround). So: when external power is present
-# (car-harness PD passthrough keeps online=1) but NO bus device is
-# enumerated, re-trigger the peripheral->host transition (max once per
-# COOLDOWN s; grace period after start so boot-time enumeration is not
-# disturbed). Never toggles while a device is enumerated — a working panda
-# is never disrupted. Desk false-positive (charger, nothing connected)
-# toggles harmlessly.
+# (car-harness PD passthrough keeps online=1) but NO PANDA (VID 3801) is
+# enumerated, re-trigger the peripheral->host transition. Bench-observed
+# pattern: one toggle may recover only ONE side of the harness hub (USB3 up
+# while USB2+panda stay dark, or vice versa) — so retry with backoff
+# (COOLDOWN..MAX_COOLDOWN s) until the panda VID shows up, not until "any
+# device" does. Grace period after start so boot-time enumeration is not
+# disturbed; never toggles while the panda is up — a working stack is never
+# disrupted. Desk-without-panda churns at the capped cooldown; harmless.
 # NOTE: do NOT "simplify" this to a dwc3 driver unbind/rebind — that was
 # observed to panic the kernel and reboot the phone (2026-12-23). Role-node
 # toggle only.
 ONLINE=/sys/class/power_supply/usb/online
-COOLDOWN=60
+PANDA_VID=3801
+COOLDOWN=60        # first retry 60 s after start/last toggle; then back off
+MAX_COOLDOWN=300   # cap, so a panda-less desk doesn't churn forever
+no_panda_runs=0
 last_toggle=$(date +%s)
 while :; do
   if [ -e "$G1/UDC" ] && [ -s "$G1/UDC" ]; then
@@ -96,14 +101,20 @@ while :; do
   if [ "$(cat "$MODE" 2>/dev/null)" != "host" ]; then
     printf 'host' > "$MODE" 2>/dev/null || true
   fi
-  if [ "$COOLDOWN" -le "$(( $(date +%s) - last_toggle ))" ] \
-     && ! ls /sys/bus/usb/devices/ 2>/dev/null | grep -qE '^[0-9]+-[1-9]' \
-     && [ -e "$ONLINE" ] && [ "$(cat "$ONLINE" 2>/dev/null)" = "1" ]; then
-    echo "g8-usb-host: powered but no bus device enumerated — re-triggering host role (watchdog)" >&2
-    printf 'peripheral' > "$MODE" 2>/dev/null || true
-    sleep 1
-    printf 'host' > "$MODE" 2>/dev/null || true
-    last_toggle=$(date +%s)
+  if cat /sys/bus/usb/devices/*/idVendor 2>/dev/null | grep -qx "$PANDA_VID"; then
+    no_panda_runs=0
+  else
+    cooldown=$((COOLDOWN * (no_panda_runs + 1)))
+    [ "$cooldown" -gt "$MAX_COOLDOWN" ] && cooldown=$MAX_COOLDOWN
+    if [ "$cooldown" -le "$(( $(date +%s) - last_toggle ))" ] \
+       && [ -e "$ONLINE" ] && [ "$(cat "$ONLINE" 2>/dev/null)" = "1" ]; then
+      echo "g8-usb-host: powered, no panda (VID $PANDA_VID) enumerated — re-triggering host role (watchdog attempt $((no_panda_runs + 1)))" >&2
+      printf 'peripheral' > "$MODE" 2>/dev/null || true
+      sleep 1
+      printf 'host' > "$MODE" 2>/dev/null || true
+      last_toggle=$(date +%s)
+      no_panda_runs=$((no_panda_runs + 1))
+    fi
   fi
   make_nodes
   sleep 1

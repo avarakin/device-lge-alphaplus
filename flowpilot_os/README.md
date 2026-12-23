@@ -241,10 +241,12 @@ additions** to that layer — the payload directories bound by the units above:
   runtime connect-detection (bench-verified 2026-12-23: the kernel never sees
   a hot-plug; a peripheral→host role transition re-runs init and enumerates
   everything), so the keeper re-triggers that transition when external power
-  is present but no bus device enumerated (≤1 toggle/60 s, grace period after
-  start, never while a device is up) — hot-plugging the car harness no longer
-  needs a reboot. Do **not** replace this with a dwc3 driver unbind/rebind:
-  that was observed to panic the kernel (2026-12-23).
+  is present but **no panda (VID 3801)** is enumerated — retrying with
+  backoff (60→300 s) until the panda shows up, because one toggle can
+  recover only one side of the harness hub (bench-observed). Grace period
+  after start; never toggles while the panda is up — hot-plugging the car
+  harness no longer needs a reboot. Do **not** replace this with a dwc3
+  driver unbind/rebind: that was observed to panic the kernel (2026-12-23).
 - `g8-audio-up.sh` → `/userdata/g8-work/audio/` (run by `g8-audio-up.service`)
 - `sounddevice.py` — drop-in fake of the `sounddevice` (PortAudio) module
   covering micd/soundd's API surface (opt-in: `G8_AUDIO_DUMMY=1`; the real
