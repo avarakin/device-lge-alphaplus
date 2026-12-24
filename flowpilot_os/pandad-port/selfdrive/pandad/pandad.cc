@@ -353,7 +353,7 @@ void process_peripheral_state(Panda *panda, PubMaster *pm, bool no_fan_control, 
   }
 }
 
-void pandad_run(Panda *panda) {
+void pandad_run(Panda *panda, SubMaster &sm, PubMaster &pm) {
   const bool no_fan_control = getenv("NO_FAN_CONTROL") != nullptr;
   const bool spoofing_started = getenv("STARTED") != nullptr;
   const bool fake_send = getenv("FAKESEND") != nullptr;
@@ -362,8 +362,12 @@ void pandad_run(Panda *panda) {
   std::thread send_thread(can_send_thread, panda, fake_send);
 
   RateKeeper rk("pandad", 100);
-  SubMaster sm({"selfdriveState", "deviceState", "selfdriveStateSP"});
-  PubMaster pm({"can", "pandaStates", "peripheralState"});
+  // G8/UT: sm/pm are passed in by reference and constructed exactly once in
+  // pandad_main_thread. They must outlive a single connection: tearing them
+  // down on every USB-handle loss rebuilds the msgq channels (can /
+  // pandaStates / peripheralState) and orphans other processes' subscriptions
+  // — the UI then reads a stale generation while pandad republishes to a new
+  // one, and the screen goes blank even though the panda is connected.
   PandaSafety panda_safety(panda);
   bool engaged = false;
   bool engaged_mads = false;
@@ -442,6 +446,13 @@ void pandad_main_thread(std::string serial) {
   // never restarts it. Instead: when pandad_run returns (handle lost), tear
   // down the Panda and re-run the connect sequence (which retries until the
   // panda re-enumerates). Self-heals across power cycles.
+  //
+  // G8/UT: the msgq handles are built here, once, and live across the whole
+  // reconnect loop; each pandad_run receives them by reference so the published
+  // channels stay stable across reconnects and subscribers are never orphaned.
+  SubMaster sm({"selfdriveState", "deviceState", "selfdriveStateSP"});
+  PubMaster pm({"can", "pandaStates", "peripheralState"});
+
   while (!do_exit) {
     LOGW("connecting to panda: %s", serial.c_str());
 
@@ -458,7 +469,7 @@ void pandad_main_thread(std::string serial) {
     }
 
     LOGW("connected to panda");
-    pandad_run(panda);
+    pandad_run(panda, sm, pm);
 
     LOGW("panda handle lost; reconnecting");
     delete panda;

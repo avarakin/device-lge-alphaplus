@@ -3,6 +3,8 @@
 # Creates one black dumb framebuffer and performs the missing connector->CRTC
 # legacy modeset. Objects intentionally remain owned by the same DRM file held
 # by magic.py; they are released automatically when g8-magic exits.
+# G8_BL_GATE_V1: the G8_LP_RECOVER_V1 power cycle runs only when this boot's
+# DSI host init reported continuous splash off (backlight writes deferred).
 
 import ctypes
 import ctypes.util
@@ -166,6 +168,32 @@ def lp_recover(drm, fd, conn_id, crtc_id, fb_id, mode):
   print(f"G8_LP_RECOVER_V1 crtc on rc={rc} errno={ctypes.get_errno()}", flush=True)
   if rc != 0:
     raise RuntimeError(f"final SetCrtc rc={rc}")
+
+def _continuous_splash_status(timeout=25.0):
+  """G8_BL_GATE_V1 — LG's backlight driver only accepts brightness writes
+  while panel->lge.allow_bl_update is latched. The latch precondition is
+  announced once per boot by the DSI host init as
+  "continuous splash status:0|1": 0 = splash off = writes deferred, the
+  condition G8_LP_RECOVER_V1 exists for; 1 = writes accepted directly.
+  Returns the last-seen status (0/1), or None when the line never appears
+  within timeout (caller then recovers conservatively, as before)."""
+  import re
+  import subprocess
+  deadline = time.time() + timeout
+  pat = re.compile(r"continuous splash status:\s*(\d)")
+  while True:
+    try:
+      out = subprocess.run(["dmesg"], capture_output=True,
+                           timeout=5).stdout.decode(errors="replace")
+    except Exception:
+      out = ""
+    last = pat.findall(out)
+    if last:
+      return int(last[-1])
+    if time.time() >= deadline:
+      return None
+    time.sleep(1.0)
+
 
 def _ioctl_mut(fd, req, payload):
   b = bytearray(payload)
@@ -333,13 +361,28 @@ def bootstrap_modeset(fd):
       f"fb={fb_id.value} handle={handle} pitch={pitch} size={size}",
       flush=True,
     )
-    # G8_LP_RECOVER_V1: unlock LG's deferred backlight state before raylib
-    # connects. A failure here leaves the panel driven but dark, so it must
+    # G8_BL_GATE_V1: run the LP-recovery power cycle only when this boot's
+    # DSI host init reported continuous splash OFF (allow_bl_update not
+    # latched yet). When splash is on, brightness writes are accepted
+    # directly (verified cold-boot 2026-12-23: AGNOS-style modeset with no
+    # recovery latched BR:237/BR:182 and the UI rendered), so the recovery
+    # cycle is pure overhead. Splash status unknown -> recover (old
+    # behavior). A failure here leaves the panel driven but dark, so it must
     # not kill the bootstrap.
-    try:
-      lp_recover(drm, fd, connector_id, crtc_id, fb_id.value, selected_mode)
-    except Exception as e:
-      print(f"G8_LP_RECOVER_V1 FAIL {type(e).__name__}: {e}", flush=True)
+    splash = _continuous_splash_status()
+    if splash == 1:
+      lp_state = "skipped"
+      print("G8_BL_GATE_V1 skip: continuous splash on, allow_bl_update latched",
+            flush=True)
+    else:
+      lp_state = "ran" if splash == 0 else "ran:no-splash-line"
+      print(f"G8_BL_GATE_V1 recover: continuous splash status={splash}",
+            flush=True)
+      try:
+        lp_recover(drm, fd, connector_id, crtc_id, fb_id.value, selected_mode)
+      except Exception as e:
+        lp_state = f"failed:{type(e).__name__}"
+        print(f"G8_LP_RECOVER_V1 FAIL {type(e).__name__}: {e}", flush=True)
     # Do NOT rmfb or destroy the dumb handle here. magic.py retains fd, so
     # this bootstrap FB remains valid until raylib replaces it / service exits.
     return {
@@ -349,6 +392,7 @@ def bootstrap_modeset(fd):
       "handle": int(handle),
       "pitch": int(pitch),
       "size": int(size),
+      "lp_recover": lp_state,
     }
   finally:
     if enc_p:

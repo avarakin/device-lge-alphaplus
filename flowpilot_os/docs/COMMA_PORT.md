@@ -157,6 +157,27 @@ After the bootstrap modeset, while magic holds DRM master:
 Manual repro sequence that proved it (diagnostic tool `panel-ctl.py`, §7):
 `set LP LP1` → `set LP ON` → `dead` → (5 s later ESD fires) → `bright 136` → panel lit.
 
+### Gate — `G8_BL_GATE_V1` (2026-12-23, `g8_drm_bootstrap.py`)
+
+`G8_LP_RECOVER_V1` is only needed on boots where the DSI host init reports
+`continuous splash status:0` (backlight writes deferred). On splash-on boots
+(`status:1`) brightness writes are accepted directly — verified cold-boot by
+running the AGNOS-style bootstrap with no recovery at all (screen lit, UI
+rendered). The bootstrap now gates the recovery on that line: after the
+modeset it parses the last `continuous splash status:(\d)` from dmesg (up to
+25 s wait) and skips `lp_recover` when it reads 1; `0`, or no line, still runs
+the recovery (old behavior). Note the gate reads *after* the modeset: when the
+panel was blanked before broker start, the modeset's own host re-init reports
+`status:0`, so recovery runs in that state (the long-tested path). Return dict
+gains `lp_recover: skipped|ran|ran:no-splash-line|failed:*`.
+
+Measured on UT (180 s matched samples, full stack / after stop):
+recovery-path boot 1208 mW / 716 mW residual; skip-path boot 1231 mW / 716 mW;
+AGNOS-style no-recovery reference 1220 mW / 704 mW — all within noise, so the
+gate adds no measurable power either way. The residual-free stop confirms the
+earlier "~270 mW broker residual" was session left-over, not modeset (see
+`POWER-BASELINE.md`).
+
 ### Launcher changes (`launch-g8-ut.sh`)
 - Removed the pre-magic `echo 237 > brightness` (it was deferred and then
   clobbered by the power-on's `brightness=0` anyway).
@@ -4218,3 +4239,48 @@ Teardown (incl. leftovers + native patterns) → `systemctl start g8-sunny` →
 9-daemon offroad set, runners respawned (normal-mode guards pass), params
 intact, lightdm masked, broker untouched throughout (root unit persists
 across stack cycles by design).
+
+## G8_MSGQ_RESYNC_V1 — pandad restart orphans msgq subscribers (2026-12-23)
+
+Symptom: UT sidebar kept showing **NO PANDA** although the panda was plugged
+in, enumerated (`3801:ddcc` behind its hub) and pandad was exchanging URBs
+with it successfully (strace: SUBMITURB/REAPURBNDELAY clean).
+
+Mechanism (cereal msgq, `msgq_repo/msgq/event.cc`): each channel's shm
+segment + event FIFOs are owned by its first publisher (`SocketEventHandle`
+with `override=true`); the owner destructor `unlink()`s the FIFOs and
+`shm_unlink()`s the segment. When that process dies and a new owner builds
+the channel again, subscribers that mapped the old generation (the UI, which
+starts once per stack launch) keep stale mmaps/FIFO fds forever:
+`sm.alive["pandaStates"]` stays false → `ui_state.panda_type = unknown` →
+NO PANDA. `can`/`pandaStates`/`peripheralState` are owned by **pandad**, so
+every pandad respawn orphans the UI. Observed 2026-12-23: pandad respawn at
+21:14 (panda first enumerated) and at 22:05 (manual restart) both orphaned
+the 16:43 UI; a full `g8-sunny` bounce fixed it (fresh generations).
+
+Related discovery: the upstream manager never respawns a dead managed
+process — `ManagerProcess.start()` returns early while `self.proc` is a
+dead-but-unreaped Process object, and `proc` is only cleared by `stop()`,
+which `ensure_running()` never calls for should-run processes. Killing the
+UI therefore leaves it dead for good (verified 22:32).
+
+Fix (our wrapper `runtime/g8-manager.py`, in-process watcher thread, v2):
+every 2 s scan `/proc`; pick the **newest** UI process and the pandad
+**binary** (the msgq owner — its python wrapper respawns the binary, so the
+binary's start time is the orphan signal); if the UI predates pandad by
+>10 s of ticks (bootstrap diffs are 0–2 s), SIGTERM the UI and spawn the
+replacement manager-equivalent (`venv/bin/python3 -m openpilot.selfdrive.ui.ui`,
+cwd = openpilot tree), because the manager never respawns dead managed
+processes. An in-progress busy flag around kill→sleep→spawn closes the
+re-fire / double-spawn race; a resync against the same pandad generation
+cannot re-fire (the replacement starts after pandad, diff goes negative).
+No time throttle: every genuine pandad-binary restart resyncs the UI
+immediately; flap storms cost one UI restart per restart.
+Tests: kill pandad 22:32 (v1, kill-only — manager did not respawn), 22:34
+(v1 fire+spawn), 22:51 (v2 fire+spawn, single fire, replacement rendering);
+bootstrap stays silent; resync line count matches test history exactly.
+
+Cosmetic residue: the manager's banner/`managerState` keep showing `ui` red
+after a resync (its stale proc object); the real UI runs, supervised only by
+the watcher. Backup of the pre-change wrapper:
+`/userdata/g8-work/runtime/backup-power-exp/g8-manager.py.pre-msgq-resync`.
