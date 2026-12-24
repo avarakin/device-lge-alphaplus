@@ -4242,6 +4242,16 @@ across stack cycles by design).
 
 ## G8_MSGQ_RESYNC_V1 — pandad restart orphans msgq subscribers (2026-12-23)
 
+**SUPERSEDED 2026-12-24 by G8_MSGQ_PUBINIT_V1 below.** The watcher (UI
+restart when pandad's start time outruns the UI's) worked but is redundant
+once msgq itself stops destroying subscriber slots on publisher restart, and
+its start-time trigger would needlessly restart a healthy UI after every
+pandad restart. Repo `runtime/g8-manager.py` reverted to the pre-watcher
+content; the watcher version is preserved at
+`/userdata/g8-work/runtime/backup-power-exp/g8-manager.py.msgq-resync-v2`.
+Mechanism and test history kept below as the record of how the bug was
+found.
+
 Symptom: UT sidebar kept showing **NO PANDA** although the panda was plugged
 in, enumerated (`3801:ddcc` behind its hub) and pandad was exchanging URBs
 with it successfully (strace: SUBMITURB/REAPURBNDELAY clean).
@@ -4284,3 +4294,39 @@ Cosmetic residue: the manager's banner/`managerState` keep showing `ui` red
 after a resync (its stale proc object); the real UI runs, supervised only by
 the watcher. Backup of the pre-change wrapper:
 `/userdata/g8-work/runtime/backup-power-exp/g8-manager.py.pre-msgq-resync`.
+
+## G8_MSGQ_PUBINIT_V1 — msgq publisher restart no longer orphans subscribers (2026-12-24)
+
+Root cause of the NO PANDA orphaning, corrected after ruling out earlier
+hypotheses: `event.cc` (owner unlink of event FIFOs) is **not** the vector —
+those FIFOs are unused in the real path (no `/tmp/msgq_event_*` files on a
+live boot; the UI holds zero event fds), and both msgq generations' C++
+`PubSocket::~PubSocket()` only `msgq_close_queue()`. The real vector is
+`msgq_init_publisher()` in the NEWER msgq generation UT runs (submodule pin
+`5ae2281`, 2026-11-27; AGNOS pins `9beb84af…`, 2026-05-21 and predates the
+reset): on every publisher (re)start it zeroes `num_readers` and clears
+`read_valids[]`/`read_uids[]`, invalidating every surviving subscriber's
+reader slot. A pandad respawn (USB flap) therefore deafened the long-lived
+UI subscribers while pandad itself kept publishing fine. AGNOS's older lib
+never resets the registry, which is why AGNOS never showed the bug.
+
+Patch (`msgq/msgq.cc`, saved as `patches/msgq-pubinit.diff`, device backup
+`msgq.cc.pre-pubinit`): `msgq_init_publisher()` keeps live slots and clears
+only slots whose owning pid (uid low 32 bits) is gone (`kill(pid,0)` probe);
+`num_readers` untouched (slot-overflow eviction in `msgq_init_subscriber`
+remains the backstop); `write_uid` still updated so generations are tracked.
+
+Rebuild on UT: chroot scons in `msgq_repo` (refreshes `libmsgq.a` and the
+nanobind `_ipc*.so`, so C++ and python sides both carry the patch) plus
+pandad relink via `build-pandad.sh` (links `libmsgq.a`); binary backup
+`pandad.pre-pubinit`.
+
+Test (watcher disabled): bounce stack, kill pandad binary, respawn; reader
+slot oracle on `/dev/shm/msgq_pandaStates` shows the same valid slots/pids
+before and after the restart (UI pid present) — with the old lib the
+registry would be zeroed there. Visual confirm: sidebar shows the panda.
+
+Caveats: pid reuse can keep a dead subscriber's slot marked alive (rare;
+overflow eviction backstops); upstream divergence from commaai/sunnypilot
+msgq noted; AGNOS untouched (older lib). The watcher (G8_MSGQ_RESYNC_V1)
+is retired as superseded.
