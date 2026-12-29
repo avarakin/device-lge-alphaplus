@@ -4457,6 +4457,16 @@ TIMING_INVALID rejects from `g8_ssc` startup stamp warm-up — separate P4).
 `py_compile` OK; `systemctl restart g8-sunny.service` → active, manager +
 pandad + warmup daemons back. Field verification on next drive.
 
+**In-flight marker (`G8_YAW_AVG_V1 init`)**: locationd logs one INFO line at
+startup — `G8_YAW_AVG_V1 init samples=7 cap=limit+1` — via `cloudlog` →
+`logmessaged` → rlog `logMessage`, so the next drive's rlog unambiguously
+shows the patched build ran. No continuous diagnostics are added: gyro/accel
+are already recorded at 10 ms and cameraOdometry/deviceMotion at 20 ms, so
+the averaged cross-check, raw-vs-avg error ratios, and the 17–19 Hz vibration
+episodes are reconstructed offline from the rlog; `deviceMotion.inputsOK`
+and absence of `Observation gyroscope ignored due to failed sanity check`
+provide the in-flight proof.
+
 **Follow-ups (separate)**: P5 tinygrad `rotStd` overconfidence vs upstream
 model; P4 `g8_ssc` first-fit gating / startup timing; physical mount damping
 (soft pad / stiffer clamp) to reduce the ~18 Hz idle excitation itself.
