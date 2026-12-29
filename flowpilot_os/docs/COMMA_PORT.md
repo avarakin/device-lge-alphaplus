@@ -4330,3 +4330,133 @@ Caveats: pid reuse can keep a dead subscriber's slot marked alive (rare;
 overflow eviction backstops); upstream divergence from commaai/sunnypilot
 msgq noted; AGNOS untouched (older lib). The watcher (G8_MSGQ_RESYNC_V1)
 is retired as superseded.
+
+## §59 — Step 9: astro mode integration (nova LXC ↔ g8-chooser) + cold-boot proof (2026-12-25)
+
+The nova-astro stack (Ubuntu 26.04 resolute container on a systemd-257 engine
+overlay — full record in the port project's `NOVA-LXC-820tm.md`) gets first-class
+mode status: boot-menu option, runtime switch, lifecycle unit, and cold-boot
+verification in both directions. Design rule: **mode separation** — the panda/
+sunnypilot stack and the astro gear stack never run at the same time.
+
+### 1. New host pieces (all additive; no existing unit touched)
+
+- `/etc/systemd/system/g8-astro.service` — oneshot + RemainAfterExit,
+  ExecStart/Stop → `g8-astro.sh start|stop`; **disabled (no autostart)** —
+  started on demand by the chooser or `g8-mode`, same pattern as g8-sunny.
+  Deps mirror g8-sunny: lxc-android-config, camera-stack-fix,
+  g8-clock-restore, g8-usb-host (USB host role before the container's
+  /dev/bus/usb bind).
+- `/userdata/g8-work/runtime/g8-astro.sh` — container lifecycle: idempotent
+  `lxc-start -P /userdata/lxc -n nova -d` + wait-for-RUNNING + caps
+  (`/userdata/lxc/nova-caps.sh nova`: mem 2.5 G, io.weight 50, cpu shares);
+  stop = graceful `lxc-stop` (30 s) then `lxc-stop -k`; `status`.
+- `/userdata/g8-work/runtime/g8-mode` (root) — runtime switch:
+  - `g8-mode astro`: stop g8-sunny (wait inactive) → lightdm safety-stop →
+    start g8-astro → stop g8-drm-broker + `bl_power=1` (dark panel, dark-site
+    friendly) → persist `last-session=astro`.
+  - `g8-mode sunny`: stop g8-astro FIRST (frees shared-netns ports
+    5000/7624/5353/6080 + USB) → start g8-sunny (its launcher brings up the
+    broker + stops vendor HALs itself) → persist `last-session=sunny`.
+  - `g8-mode status`: which side is live + container state + last-session.
+- `g8-chooser` (backup `.bak-step9`): persist-case widened to
+  `ubuntu|sunny|astro`; new handoff branch → `systemctl start g8-astro.service`
+  + broker stop + backlight off.
+- `g8-chooser-menu.py` (backup `.bak-step9`): 5th button **astro** (purple
+  150,90,220); layout row 1 = Ubuntu Touch | sunnypilot | astro (BW 940,
+  GAP 80), row 2 = Shutdown | Reboot. Same raylib comma backend, untouched.
+
+### 2. Verification (2026-12-25)
+
+- Runtime round-trip (no reboot): `g8-mode astro` → sunny inactive, container
+  RUNNING, broker off, last=astro; `g8-mode sunny` → container STOPPED, :5000
+  free, manager + full proc set back, drmfd socket up. (Gotcha: `pgrep -f
+  g8-manager.py` self-matches the verifying shell — use
+  `ps -eo args | grep "g8-manage[r].py"`.)
+- Manual chooser run (5 s timeout): 5-button menu drew with NO fallback,
+  `choice: sunny`, handoff OK, rc=0.
+- **Cold boot → astro**: last=astro + reboot → phone reachable within ~90 s;
+  chooser log `choice: astro` → handoff; g8-astro active; nova RUNNING;
+  nova/indiserver/phd2/nova-display all active; doctor ✓ All good; 0 failed
+  units; **0 "Failed to spawn"/"Failed to parse serialized"** — the 257
+  engine overlay survives cold boot (incl. the executor fd cache).
+- **Cold boot → sunny (normal restored)**: last=sunny + reboot → `choice:
+  sunny` → g8-sunny active, manager + pandad/ui/modeld_warmup/mapd running,
+  broker socket up; nova STOPPED, :5000 free. Device left in normal state.
+- Recovery unchanged: chooser broken → ssh `disable g8-chooser && enable
+  g8-sunny`; the panel menu is always the boot entry (local escape hatch);
+  WiFi/NM independent of everything added here.
+
+### 3. Ops notes
+
+- Boot menu: Ubuntu Touch | sunnypilot | **astro** | Shutdown | Reboot
+  (5 s timeout → previous selection in `/userdata/g8-work/last-session`).
+- Runtime: `sudo /userdata/g8-work/runtime/g8-mode {astro|sunny|status}`.
+- Astro mode rests with a dark panel by design; control is over WiFi/USB —
+  web UI `http://192.168.1.249:5000`.
+- An astro-only boot without the menu would be `disable g8-chooser && enable
+  g8-astro` — untested variant; the menu path is the verified one.
+- Trixie fallback container: unaffected — start it manually only while nova
+  is stopped (shared netns), per `NOVA-LXC-820tm.md` §1.
+
+## §60 — locationdTemporaryError storms: G8_YAW_AVG_V1 + G8_INVALID_CAP_V1 (2026-12-29)
+
+**Symptom**: recurring `locationdTemporaryError` storms on Dec 29 drives
+(route11 `--64-70`, route13 `--3-5`, earlier `cc--24/25` carry-overs), with
+`deviceMotion.inputsOK=false` for minutes and no recovery short of reboot.
+
+**Root cause** (verified by event-order replay of `locationd.py` against the
+rlogs, matching `deviceMotion.inputsOK=false` windows second-for-second):
+
+- All storm-seeding rejects happen while the car is **parked with engine
+  idling**, not driving or turning (route13 `--3`: 23/23 rejects parked;
+  route11 `--64`: 12/12, `--67`: 16/16). Only `--68` adds 6 driving rejects
+  (one 60 ms road bump at 25 m/s) on top of an already-latched counter.
+- During idle the phone sees a coherent **~17-19 Hz rigid-body vibration**
+  (accel and gyro in phase; gyro peaks ±0.3-0.9 rad/s, accel ±0.2-0.3 g,
+  i.e. only ~0.5° angular / ~0.25 mm displacement — classic phone/mount
+  resonance excited by engine idle). `cameraOdometry` yaw stays ~0.
+- `locationd` compares instantaneous gyro yaw rate to that camodo reference
+  with threshold `30 × rot_device_std[2]`. tinygrad `rotStd_z` is ~1e-3
+  (overconfident; separate model issue), so the threshold sits at
+  **~0.29-0.42 rad/s**, right inside the vibration peaks.
+- `observation_input_invalid[gyroscope]` has no reset path: it decays only
+  on accepted samples (~0.5 %/s) and carries across segments. One parked
+  burst crosses 9.5 and latches `inputsOK=false` through subsequent normal
+  driving until process restart.
+
+**Fix (device `selfdrive/locationd/locationd.py`, saved as
+`patches/locationd-yawrate.diff`)**:
+
+- `G8_YAW_AVG_V1`: causal 7-sample (70 ms at 100 Hz gyro rate; ≈1.4
+  cameraOdometry periods) running mean of gyro yaw rate used **only** for
+  the gyro↔camodo cross-check. Matches the low-pass nature of camodo and
+  notches the ~18 Hz mount vibration. The `norm ≥ 10 rad/s` sanity check
+  and the Kalman filter update still use the raw sample (no control delay).
+- `G8_INVALID_CAP_V1`: cap `observation_input_invalid[which]` increments at
+  `input_invalid_limit[which] + 1` in both `TIMING_INVALID` and
+  `INPUT_INVALID` branches; bounds worst-case recovery to ~29 s (gyro) /
+  ~24 s (camodo) regardless of accumulated rejects.
+
+**Replay validation** (all Dec 29 rlogs, 8 routes / 173 segments, full
+carry-over replay):
+
+| Variant | gyro cross-check rejects | counter disables | worst err/thr | clean-drive worst |
+|---|---|---|---|---|
+| no change (N=1) | 136 | 14 | 3.10 | 1.04 |
+| N=3 (30 ms) | 34 | 5 | 1.92 | 0.64 |
+| N=5 (50 ms) | 3 | 2 (boot timing) | 1.16 | 0.38 |
+| **N=7 (70 ms)** | **0** | **2 (boot timing)** | **0.84** | **0.17** |
+| N=10 (100 ms) | 0 | 2 (boot timing) | 0.60 | 0.18 |
+| floor 0.7 rad/s (rejected alt.) | 0 | 2 (boot timing) | — | — |
+
+Remaining 2 disables with N=7 are `f0ce728dbb` segments 0-1 (1307 boot
+TIMING_INVALID rejects from `g8_ssc` startup stamp warm-up — separate P4).
+
+**Deployment**: backup `locationd.py.pre-yawrate` alongside the device file;
+`py_compile` OK; `systemctl restart g8-sunny.service` → active, manager +
+pandad + warmup daemons back. Field verification on next drive.
+
+**Follow-ups (separate)**: P5 tinygrad `rotStd` overconfidence vs upstream
+model; P4 `g8_ssc` first-fit gating / startup timing; physical mount damping
+(soft pad / stiffer clamp) to reduce the ~18 Hz idle excitation itself.
